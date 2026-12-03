@@ -29,6 +29,7 @@ class OrbitCamera {
         setPositionAndTarget(floatArrayOf(0f, 1.1f, 4f), floatArrayOf(0f, 0.9f, 0f))
     }
 
+    @Synchronized
     fun setPositionAndTarget(pos: FloatArray, tg: FloatArray) {
         target[0] = tg[0]; target[1] = tg[1]; target[2] = tg[2]
         val dx = pos[0] - tg[0]
@@ -41,15 +42,18 @@ class OrbitCamera {
         updateMatrices(1f)
     }
 
+    @Synchronized
     fun orbit(deltaYaw: Float, deltaPitch: Float) {
         yaw += deltaYaw
         pitch = (pitch + deltaPitch).coerceIn(-1.45f, 1.45f)
     }
 
+    @Synchronized
     fun zoom(factor: Float) {
         distance = (distance * factor).coerceIn(0.25f, 10f)
     }
 
+    @Synchronized
     fun pan(deltaX: Float, deltaY: Float) {
         val fwd = forwardDir()
         val worldUp = floatArrayOf(0f, 1f, 0f)
@@ -62,19 +66,22 @@ class OrbitCamera {
         target[1] = target[1].coerceIn(-0.5f, 3.0f)
     }
 
+    @Synchronized
     fun eyePosition(): FloatArray {
         val cp = cos(pitch.toDouble()).toFloat()
         eye[0] = target[0] + distance * cp * sin(yaw.toDouble()).toFloat()
         eye[1] = target[1] + distance * sin(pitch.toDouble()).toFloat()
         eye[2] = target[2] + distance * cp * cos(yaw.toDouble()).toFloat()
-        return eye
+        return eye.copyOf()
     }
 
+    @Synchronized
     fun forwardDir(): FloatArray {
         val e = eyePosition()
         return QMath.vNorm(floatArrayOf(target[0] - e[0], target[1] - e[1], target[2] - e[2]))
     }
 
+    @Synchronized
     fun updateMatrices(aspect: Float) {
         val e = eyePosition()
         QMath.mat4LookAt(e, target, floatArrayOf(0f, 1f, 0f), viewMatrix)
@@ -82,9 +89,17 @@ class OrbitCamera {
         QMath.mat4Mul(projMatrix, viewMatrix, vpMatrix)
     }
 
+    @Synchronized
+    fun copyVpMatrix(out: FloatArray) {
+        if (out.size >= 16) {
+            vpMatrix.copyInto(out, 0, 0, 16)
+        }
+    }
+
     /** Ray in world space from normalized device coordinates (-1..1). Returns (origin, direction). */
+    @Synchronized
     fun ndcRay(ndcX: Float, ndcY: Float, aspect: Float): Pair<FloatArray, FloatArray> {
-        val e = eyePosition().copyOf()
+        val e = eyePosition()
         val fwd = forwardDir()
         val right = QMath.vNorm(QMath.vCross(fwd, floatArrayOf(0f, 1f, 0f)))
         val up = QMath.vCross(right, fwd)

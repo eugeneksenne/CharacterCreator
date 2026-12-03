@@ -41,9 +41,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.border
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.ui.graphics.Color
 import com.example.core.gltf.ExportOptions
 import com.example.ui.CharacterUiState
 import com.example.ui.Strings
+import com.example.ui.theme.LuxuryColors
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -62,8 +68,9 @@ fun ExportTabContent(
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // Shape & Pose
         Surface(
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            shape = MaterialTheme.shapes.medium
+            color = LuxuryColors.CardBg,
+            shape = MaterialTheme.shapes.medium,
+            modifier = Modifier.border(1.dp, LuxuryColors.HairlineBorder, MaterialTheme.shapes.medium)
         ) {
             Column(
                 modifier = Modifier.padding(12.dp),
@@ -167,8 +174,9 @@ fun ExportTabContent(
 
         // Included parts & optimization toggles
         Surface(
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            shape = MaterialTheme.shapes.medium
+            color = LuxuryColors.CardBg,
+            shape = MaterialTheme.shapes.medium,
+            modifier = Modifier.border(1.dp, LuxuryColors.HairlineBorder, MaterialTheme.shapes.medium)
         ) {
             Column(
                 modifier = Modifier.padding(12.dp),
@@ -221,6 +229,10 @@ fun ExportTabContent(
         Button(
             onClick = onExportGlb,
             enabled = uiState.isReady && !uiState.isExporting,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = LuxuryColors.VioletStart,
+                contentColor = Color.White
+            ),
             modifier = Modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = 50.dp)
@@ -349,6 +361,11 @@ private fun ExportPartChip(
     FilterChip(
         selected = checked,
         onClick = { onCheckedChange(!checked) },
+        colors = FilterChipDefaults.filterChipColors(
+            containerColor = LuxuryColors.CardElevated,
+            selectedContainerColor = LuxuryColors.VioletStart,
+            selectedLabelColor = Color.White
+        ),
         label = { Text(label, style = MaterialTheme.typography.labelMedium) },
         modifier = Modifier.testTag(tag)
     )
@@ -379,6 +396,10 @@ private fun ExportSwitchRow(
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = LuxuryColors.VioletStart
+            ),
             modifier = Modifier.testTag(tag)
         )
     }

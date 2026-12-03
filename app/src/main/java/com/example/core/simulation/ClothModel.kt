@@ -32,7 +32,12 @@ object ClothModel {
     private fun keyOf(p: FloatArray, i: Int): String =
         "${(p[3 * i] * 1e5f).roundToLong()},${(p[3 * i + 1] * 1e5f).roundToLong()},${(p[3 * i + 2] * 1e5f).roundToLong()}"
 
-    fun buildClothModel(positions: FloatArray, index: IntArray, pin: FloatArray?): ClothModelData {
+    fun buildClothModel(
+        positions: FloatArray,
+        index: IntArray,
+        pin: FloatArray?,
+        includeAll: Boolean = false
+    ): ClothModelData {
         val n = positions.size / 3
         val vmap = IntArray(n)
         val rep = ArrayList<Int>()
@@ -127,13 +132,13 @@ object ClothModel {
                 simList.add(p)
             }
         }
-        for (p in 0 until pCount) if (free(p)) addSim(p)
-        for (e in allEdges) if (free(e.a) || free(e.b)) { addSim(e.a); addSim(e.b) }
+        for (p in 0 until pCount) if (includeAll || free(p)) addSim(p)
+        for (e in allEdges) if (includeAll || free(e.a) || free(e.b)) { addSim(e.a); addSim(e.b) }
         for (k in bendSet.keys) { addSim((k / pLong).toInt()); addSim((k % pLong).toInt()) }
 
         val sCount = simList.size
         val edges = ArrayList<Int>()
-        for (e in allEdges) if (free(e.a) || free(e.b)) {
+        for (e in allEdges) if (includeAll || free(e.a) || free(e.b)) {
             edges.add(inSim[e.a]); edges.add(inSim[e.b])
         }
         val bends = ArrayList<Int>(bendSet.size * 2)

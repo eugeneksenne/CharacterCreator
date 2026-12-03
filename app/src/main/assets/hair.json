@@ -1,0 +1,1155 @@
+{
+ "version": 2,
+ "default": "short02",
+ "defaultColor": "#3b2a1e",
+ "styles": [
+  {
+   "id": "short02",
+   "file": "hair_short02.glb",
+   "sex": "male",
+   "category": "short",
+   "style": {
+    "variantId": "classic_crop",
+    "textureType": 1,
+    "shine": 0.65,
+    "flyaways": 0.42
+   },
+   "variations": [
+    {
+     "id": "classic_crop",
+     "label": { "en": "Classic Crop", "da": "Klassisk kort" },
+     "style": { "variantId": "classic_crop", "textureType": 1, "shine": 0.65, "flyaways": 0.40 }
+    },
+    {
+     "id": "textured_crop",
+     "label": { "en": "Textured Crop", "da": "Tekstureret kort" },
+     "style": { "variantId": "textured_crop", "sideTaper": 0.45, "waveAmp": 0.42, "textureType": 2, "scalpFade": 0.55, "shine": 0.58, "flyaways": 0.55 }
+    },
+    {
+     "id": "curtain_crop",
+     "label": { "en": "Curtain Crop", "da": "Gardiner kort" },
+     "style": { "variantId": "curtain_crop", "bangs": "curtain", "sideTaper": 0.30, "sweptBack": -0.25, "textureType": 1, "shine": 0.68, "flyaways": 0.45 }
+    },
+    {
+     "id": "temple_fade",
+     "label": { "en": "Temple Fade", "da": "Tinding-fade" },
+     "style": { "variantId": "temple_fade", "crownLift": 0.25, "sideTaper": 0.68, "volumeScale": -0.15, "scalpFade": 0.82, "textureType": 1, "shine": 0.62, "flyaways": 0.30 }
+    }
+   ],
+   "label": { "da": "Klassisk kort", "en": "Classic Crop" },
+   "mesh": "Hair_short02",
+   "license": "CC0",
+   "source": "MakeHuman system assets: hair/short02"
+  },
+  {
+   "id": "buzz_fade",
+   "file": "hair_short04.glb",
+   "sex": "male",
+   "category": "short",
+   "style": {
+    "variantId": "taper_fade",
+    "lengthScale": -0.35,
+    "crownLift": -0.30,
+    "sideTaper": 0.74,
+    "volumeScale": -0.32,
+    "scalpFade": 0.88,
+    "textureType": 1,
+    "shine": 0.42,
+    "flyaways": 0.15
+   },
+   "variations": [
+    {
+     "id": "taper_fade",
+     "label": { "en": "Mid Taper Fade", "da": "Mellem taper-fade" },
+     "style": { "variantId": "taper_fade", "lengthScale": -0.35, "crownLift": -0.30, "sideTaper": 0.74, "volumeScale": -0.32, "scalpFade": 0.88, "shine": 0.42, "flyaways": 0.15 }
+    },
+    {
+     "id": "skin_fade",
+     "label": { "en": "High Skin Fade", "da": "Høj skin-fade" },
+     "style": { "variantId": "skin_fade", "lengthScale": -0.45, "crownLift": -0.35, "sideTaper": 0.82, "volumeScale": -0.40, "hairlineHeight": 0.12, "scalpFade": 0.96, "shine": 0.38, "flyaways": 0.08 }
+    },
+    {
+     "id": "burr_buzz",
+     "label": { "en": "Uniform Buzz", "da": "Tæt maskinklip" },
+     "style": { "variantId": "burr_buzz", "lengthScale": -0.48, "crownLift": -0.38, "sideTaper": 0.65, "volumeScale": -0.42, "scalpFade": 0.92, "shine": 0.40, "flyaways": 0.05 }
+    },
+    {
+     "id": "shapeup_line",
+     "label": { "en": "Sharp Line-Up", "da": "Skarp hårgrænse" },
+     "style": { "variantId": "shapeup_line", "lengthScale": -0.30, "crownLift": -0.22, "sideTaper": 0.78, "volumeScale": -0.34, "hairlineHeight": -0.22, "scalpFade": 0.86, "shine": 0.46, "flyaways": 0.12 }
+    }
+   ],
+   "label": { "da": "Tæt fade", "en": "Buzz & Taper Fade" },
+   "mesh": "Hair_short04",
+   "license": "CC0",
+   "source": "MakeHuman system assets: hair/short04 + scalp fade shader"
+  },
+  {
+   "id": "short04",
+   "file": "hair_short04.glb",
+   "sex": "male",
+   "category": "short",
+   "style": {
+    "variantId": "exec_part",
+    "textureType": 1,
+    "shine": 0.72,
+    "flyaways": 0.35
+   },
+   "variations": [
+    {
+     "id": "exec_part",
+     "label": { "en": "Executive Part", "da": "Klassisk sideskilning" },
+     "style": { "variantId": "exec_part", "sideTaper": 0.25, "asymmetry": 0.28, "shine": 0.76, "flyaways": 0.30 }
+    },
+    {
+     "id": "reverse_part",
+     "label": { "en": "Mirrored Part", "da": "Modsat sideskilning" },
+     "style": { "variantId": "reverse_part", "sideTaper": 0.28, "asymmetry": 0.30, "mirrorX": true, "shine": 0.74, "flyaways": 0.32 }
+    },
+    {
+     "id": "crew_cut",
+     "label": { "en": "Crew Cut", "da": "Crew cut" },
+     "style": { "variantId": "crew_cut", "lengthScale": -0.22, "crownLift": 0.18, "sideTaper": 0.58, "volumeScale": -0.18, "scalpFade": 0.65, "shine": 0.55, "flyaways": 0.25 }
+    },
+    {
+     "id": "ivy_league",
+     "label": { "en": "Ivy League", "da": "Ivy League" },
+     "style": { "variantId": "ivy_league", "crownLift": 0.32, "sideTaper": 0.42, "sweptBack": 0.36, "asymmetry": 0.20, "shine": 0.78, "flyaways": 0.34 }
+    }
+   ],
+   "label": { "da": "Glat sideskilning", "en": "Sleek Side Part" },
+   "mesh": "Hair_short04",
+   "license": "CC0",
+   "source": "MakeHuman system assets: hair/short04"
+  },
+  {
+   "id": "pompadour",
+   "file": "hair_short02.glb",
+   "sex": "male",
+   "category": "short",
+   "style": {
+    "variantId": "classic_pomp",
+    "crownLift": 0.76,
+    "sideTaper": 0.56,
+    "volumeScale": 0.14,
+    "sweptBack": 0.52,
+    "scalpFade": 0.45,
+    "shine": 0.84,
+    "flyaways": 0.28
+   },
+   "variations": [
+    {
+     "id": "classic_pomp",
+     "label": { "en": "Classic Pomp", "da": "Klassisk pompadour" },
+     "style": { "variantId": "classic_pomp", "crownLift": 0.76, "sideTaper": 0.56, "volumeScale": 0.14, "sweptBack": 0.52, "scalpFade": 0.45, "shine": 0.84, "flyaways": 0.28 }
+    },
+    {
+     "id": "fade_pomp",
+     "label": { "en": "Skin-Fade Pomp", "da": "Skin-fade pompadour" },
+     "style": { "variantId": "fade_pomp", "crownLift": 0.86, "sideTaper": 0.78, "volumeScale": 0.10, "sweptBack": 0.62, "scalpFade": 0.84, "shine": 0.88, "flyaways": 0.20 }
+    },
+    {
+     "id": "retro_rock",
+     "label": { "en": "Retro Sweep", "da": "Retro bølge" },
+     "style": { "variantId": "retro_rock", "crownLift": 0.68, "sideTaper": 0.32, "volumeScale": 0.24, "sweptBack": 0.45, "asymmetry": 0.38, "waveAmp": 0.28, "shine": 0.90, "flyaways": 0.30 }
+    },
+    {
+     "id": "loose_pomp",
+     "label": { "en": "Loose Modern", "da": "Afslappet moderne" },
+     "style": { "variantId": "loose_pomp", "crownLift": 0.56, "sideTaper": 0.44, "volumeScale": 0.18, "waveAmp": 0.38, "sweptBack": 0.26, "textureType": 2, "shine": 0.65, "flyaways": 0.48 }
+    }
+   ],
+   "label": { "da": "Pompadour", "en": "Pompadour" },
+   "mesh": "Hair_short02",
+   "license": "CC0",
+   "source": "MakeHuman system assets: hair/short02 (sculpted pompadour)"
+  },
+  {
+   "id": "textured_quiff",
+   "file": "hair_short02.glb",
+   "sex": "male",
+   "category": "short",
+   "style": {
+    "variantId": "messy_quiff",
+    "crownLift": 0.60,
+    "sideTaper": 0.45,
+    "waveAmp": 0.55,
+    "asymmetry": 0.25,
+    "textureType": 2,
+    "shine": 0.58,
+    "flyaways": 0.62
+   },
+   "variations": [
+    {
+     "id": "messy_quiff",
+     "label": { "en": "Windswept Quiff", "da": "Luftig quiff" },
+     "style": { "variantId": "messy_quiff", "crownLift": 0.60, "sideTaper": 0.45, "waveAmp": 0.55, "asymmetry": 0.25, "textureType": 2, "shine": 0.58, "flyaways": 0.62 }
+    },
+    {
+     "id": "taper_quiff",
+     "label": { "en": "Drop Fade Quiff", "da": "Drop-fade quiff" },
+     "style": { "variantId": "taper_quiff", "crownLift": 0.68, "sideTaper": 0.72, "waveAmp": 0.46, "scalpFade": 0.78, "textureType": 2, "shine": 0.64, "flyaways": 0.45 }
+    },
+    {
+     "id": "choppy_quiff",
+     "label": { "en": "Choppy Front", "da": "Tekstureret pandehår" },
+     "style": { "variantId": "choppy_quiff", "crownLift": 0.48, "sideTaper": 0.38, "waveAmp": 0.62, "bangs": "wispy", "textureType": 2, "shine": 0.54, "flyaways": 0.68 }
+    },
+    {
+     "id": "side_quiff",
+     "label": { "en": "Left-Swept Quiff", "da": "Venstre quiff" },
+     "style": { "variantId": "side_quiff", "crownLift": 0.58, "sideTaper": 0.42, "waveAmp": 0.45, "asymmetry": 0.44, "mirrorX": true, "textureType": 2, "shine": 0.62, "flyaways": 0.52 }
+    }
+   ],
+   "label": { "da": "Tekstureret quiff", "en": "Textured Quiff" },
+   "mesh": "Hair_short02",
+   "license": "CC0",
+   "source": "MakeHuman system assets: hair/short02 (sculpted textured quiff)"
+  },
+  {
+   "id": "slick_back",
+   "file": "hair_short04.glb",
+   "sex": "male",
+   "category": "short",
+   "style": {
+    "variantId": "classic_slick",
+    "crownLift": 0.34,
+    "sideTaper": 0.62,
+    "volumeScale": -0.10,
+    "sweptBack": 0.78,
+    "scalpFade": 0.52,
+    "shine": 0.92,
+    "flyaways": 0.16
+   },
+   "variations": [
+    {
+     "id": "classic_slick",
+     "label": { "en": "Classic Slick", "da": "Klassisk tilbagestrøget" },
+     "style": { "variantId": "classic_slick", "crownLift": 0.34, "sideTaper": 0.62, "volumeScale": -0.10, "sweptBack": 0.78, "scalpFade": 0.52, "shine": 0.92, "flyaways": 0.16 }
+    },
+    {
+     "id": "undercut_slick",
+     "label": { "en": "High Undercut", "da": "Høj undercut" },
+     "style": { "variantId": "undercut_slick", "crownLift": 0.42, "sideTaper": 0.80, "volumeScale": -0.16, "sweptBack": 0.86, "scalpFade": 0.86, "shine": 0.90, "flyaways": 0.12 }
+    },
+    {
+     "id": "wet_gloss",
+     "label": { "en": "Wet Gloss", "da": "Våd glans" },
+     "style": { "variantId": "wet_gloss", "crownLift": 0.22, "sideTaper": 0.55, "volumeScale": -0.22, "sweptBack": 0.92, "shine": 1.0, "flyaways": 0.08 }
+    },
+    {
+     "id": "relaxed_back",
+     "label": { "en": "Relaxed Flow", "da": "Afslappet bagud" },
+     "style": { "variantId": "relaxed_back", "lengthScale": 0.18, "crownLift": 0.28, "sideTaper": 0.24, "waveAmp": 0.28, "sweptBack": 0.52, "shine": 0.72, "flyaways": 0.38 }
+    }
+   ],
+   "label": { "da": "Tilbagestrøget", "en": "Slick Undercut" },
+   "mesh": "Hair_short04",
+   "license": "CC0",
+   "source": "MakeHuman system assets: hair/short04 (sculpted slick back)"
+  },
+  {
+   "id": "pixie_chic",
+   "file": "hair_short04.glb",
+   "sex": "female",
+   "category": "short",
+   "style": {
+    "variantId": "side_pixie",
+    "crownLift": 0.22,
+    "sideTaper": 0.36,
+    "volumeScale": 0.08,
+    "asymmetry": 0.48,
+    "shine": 0.74,
+    "flyaways": 0.42
+   },
+   "variations": [
+    {
+     "id": "side_pixie",
+     "label": { "en": "Side-Swept Pixie", "da": "Sidefejet pixie" },
+     "style": { "variantId": "side_pixie", "crownLift": 0.22, "sideTaper": 0.36, "volumeScale": 0.08, "asymmetry": 0.48, "shine": 0.74, "flyaways": 0.42 }
+    },
+    {
+     "id": "wispy_pixie",
+     "label": { "en": "Wispy French", "da": "Fransk wispy pixie" },
+     "style": { "variantId": "wispy_pixie", "crownLift": 0.14, "sideTaper": 0.42, "bangs": "wispy", "waveAmp": 0.22, "shine": 0.68, "flyaways": 0.58 }
+    },
+    {
+     "id": "undercut_pixie",
+     "label": { "en": "Undercut Pixie", "da": "Undercut pixie" },
+     "style": { "variantId": "undercut_pixie", "crownLift": 0.40, "sideTaper": 0.74, "asymmetry": 0.52, "scalpFade": 0.76, "shine": 0.78, "flyaways": 0.35 }
+    },
+    {
+     "id": "tousled_pixie",
+     "label": { "en": "Tousled Pixie", "da": "Pjusket pixie" },
+     "style": { "variantId": "tousled_pixie", "crownLift": 0.28, "volumeScale": 0.22, "waveAmp": 0.52, "bangs": "wispy", "textureType": 2, "shine": 0.60, "flyaways": 0.68 }
+    }
+   ],
+   "label": { "da": "Chik pixie", "en": "Chic Pixie" },
+   "mesh": "Hair_short04",
+   "license": "CC0",
+   "source": "MakeHuman system assets: hair/short04 (sculpted pixie cut)"
+  },
+  {
+   "id": "curly_fringe",
+   "file": "hair_afro01.glb",
+   "category": "short",
+   "style": {
+    "variantId": "taper_fringe",
+    "lengthScale": -0.34,
+    "crownLift": 0.24,
+    "sideTaper": 0.68,
+    "volumeScale": -0.24,
+    "bangs": "curly_fringe",
+    "scalpFade": 0.72,
+    "textureType": 3,
+    "shine": 0.54,
+    "flyaways": 0.62
+   },
+   "variations": [
+    {
+     "id": "taper_fringe",
+     "label": { "en": "Curly Taper Fringe", "da": "Krøllet taper-pandehår" },
+     "style": { "variantId": "taper_fringe", "lengthScale": -0.34, "crownLift": 0.24, "sideTaper": 0.68, "volumeScale": -0.24, "bangs": "curly_fringe", "scalpFade": 0.72, "textureType": 3, "shine": 0.54, "flyaways": 0.62 }
+    },
+    {
+     "id": "drop_fade_curls",
+     "label": { "en": "Drop Fade Curls", "da": "Drop-fade krøller" },
+     "style": { "variantId": "drop_fade_curls", "lengthScale": -0.38, "crownLift": 0.34, "sideTaper": 0.80, "volumeScale": -0.28, "bangs": "curly_fringe", "scalpFade": 0.90, "textureType": 3, "shine": 0.56, "flyaways": 0.55 }
+    },
+    {
+     "id": "shaggy_fringe",
+     "label": { "en": "Loose Curly Crop", "da": "Bløde krøller kort" },
+     "style": { "variantId": "shaggy_fringe", "lengthScale": -0.20, "crownLift": 0.16, "sideTaper": 0.32, "volumeScale": 0.04, "waveAmp": 0.64, "bangs": "curly_fringe", "textureType": 3, "shine": 0.58, "flyaways": 0.72 }
+    },
+    {
+     "id": "coil_crop",
+     "label": { "en": "Coily Burst", "da": "Tæt spiral-fade" },
+     "style": { "variantId": "coil_crop", "lengthScale": -0.36, "crownLift": 0.30, "sideTaper": 0.74, "volumeScale": -0.18, "bangs": "baby_hairs", "scalpFade": 0.85, "textureType": 4, "shine": 0.46, "flyaways": 0.68 }
+    }
+   ],
+   "label": { "da": "Krøllet pandehår", "en": "Curly Fringe" },
+   "mesh": "Hair_afro01",
+   "license": "CC0",
+   "source": "MakeHuman system assets: hair/afro01 + curly fringe cards"
+  },
+  {
+   "id": "bob02",
+   "file": "hair_bob02.glb",
+   "sex": "female",
+   "category": "medium",
+   "style": {
+    "variantId": "classic_chin",
+    "textureType": 1,
+    "shine": 0.76,
+    "flyaways": 0.38
+   },
+   "variations": [
+    {
+     "id": "classic_chin",
+     "label": { "en": "Chin-Length Bob", "da": "Klassisk page" },
+     "style": { "variantId": "classic_chin", "shine": 0.78, "flyaways": 0.35 }
+    },
+    {
+     "id": "french_blunt",
+     "label": { "en": "Blunt Bangs Bob", "da": "Fransk pandehår" },
+     "style": { "variantId": "french_blunt", "lengthScale": -0.14, "bangs": "blunt", "shine": 0.80, "flyaways": 0.32 }
+    },
+    {
+     "id": "micro_bob",
+     "label": { "en": "Jawline Micro", "da": "Kort micro-page" },
+     "style": { "variantId": "micro_bob", "lengthScale": -0.34, "sideTaper": 0.16, "bangs": "wispy", "shine": 0.74, "flyaways": 0.42 }
+    },
+    {
+     "id": "curtain_bob",
+     "label": { "en": "Curtain Bob", "da": "Gardiner-page" },
+     "style": { "variantId": "curtain_bob", "bangs": "curtain", "volumeScale": 0.10, "shine": 0.76, "flyaways": 0.46 }
+    }
+   ],
+   "label": { "da": "Fransk page", "en": "French Bob" },
+   "mesh": "Hair_bob02",
+   "license": "CC0",
+   "source": "MakeHuman system assets: hair/bob02"
+  },
+  {
+   "id": "wavy_bob",
+   "file": "hair_bob02.glb",
+   "sex": "female",
+   "category": "medium",
+   "style": {
+    "variantId": "tousled_waves",
+    "sideTaper": -0.18,
+    "volumeScale": 0.20,
+    "waveAmp": 0.75,
+    "asymmetry": 0.26,
+    "textureType": 2,
+    "shine": 0.68,
+    "flyaways": 0.56
+   },
+   "variations": [
+    {
+     "id": "tousled_waves",
+     "label": { "en": "Tousled Waves", "da": "Bløde bølger" },
+     "style": { "variantId": "tousled_waves", "sideTaper": -0.18, "volumeScale": 0.20, "waveAmp": 0.75, "asymmetry": 0.26, "textureType": 2, "shine": 0.68, "flyaways": 0.56 }
+    },
+    {
+     "id": "deep_side_wave",
+     "label": { "en": "Deep Side Flip", "da": "Dyb sideskilning" },
+     "style": { "variantId": "deep_side_wave", "crownLift": 0.22, "sideTaper": -0.22, "volumeScale": 0.24, "waveAmp": 0.68, "asymmetry": 0.48, "mirrorX": true, "textureType": 2, "shine": 0.76, "flyaways": 0.48 }
+    },
+    {
+     "id": "wispy_wavy_bob",
+     "label": { "en": "Wispy Fringe Wave", "da": "Bølger + wispy" },
+     "style": { "variantId": "wispy_wavy_bob", "sideTaper": -0.14, "volumeScale": 0.16, "waveAmp": 0.70, "bangs": "wispy", "textureType": 2, "shine": 0.64, "flyaways": 0.64 }
+    },
+    {
+     "id": "curly_bob",
+     "label": { "en": "Springy Curls", "da": "Krøllet page" },
+     "style": { "variantId": "curly_bob", "lengthScale": -0.10, "volumeScale": 0.34, "waveAmp": 0.85, "bangs": "curtain", "textureType": 3, "shine": 0.60, "flyaways": 0.72 }
+    }
+   ],
+   "label": { "da": "Bølget page", "en": "Wavy Bob" },
+   "mesh": "Hair_bob02",
+   "license": "CC0",
+   "source": "MakeHuman system assets: hair/bob02 (sculpted wavy bob)"
+  },
+  {
+   "id": "bob01",
+   "file": "hair_bob01.glb",
+   "sex": "female",
+   "category": "medium",
+   "style": {
+    "variantId": "glass_straight",
+    "textureType": 1,
+    "shine": 0.90,
+    "flyaways": 0.22
+   },
+   "variations": [
+    {
+     "id": "glass_straight",
+     "label": { "en": "Glass Straight", "da": "Spejlblank" },
+     "style": { "variantId": "glass_straight", "volumeScale": -0.10, "shine": 0.94, "flyaways": 0.16 }
+    },
+    {
+     "id": "curtain_lob",
+     "label": { "en": "Curtain Framed", "da": "Indrammet lob" },
+     "style": { "variantId": "curtain_lob", "bangs": "curtain", "volumeScale": 0.08, "shine": 0.82, "flyaways": 0.36 }
+    },
+    {
+     "id": "blunt_lob",
+     "label": { "en": "Blunt Bang Lob", "da": "Lige pandehår" },
+     "style": { "variantId": "blunt_lob", "bangs": "blunt", "lengthScale": 0.10, "shine": 0.86, "flyaways": 0.24 }
+    },
+    {
+     "id": "collarbone_lob",
+     "label": { "en": "Collarbone Long", "da": "Lang skulderlob" },
+     "style": { "variantId": "collarbone_lob", "lengthScale": 0.32, "sideTaper": -0.10, "shine": 0.84, "flyaways": 0.32 }
+    }
+   ],
+   "label": { "da": "Glat skulderpage", "en": "Sleek Lob" },
+   "mesh": "Hair_bob01",
+   "license": "CC0",
+   "source": "MakeHuman system assets: hair/bob01"
+  },
+  {
+   "id": "flipped_lob",
+   "file": "hair_bob01.glb",
+   "sex": "female",
+   "category": "medium",
+   "style": {
+    "variantId": "right_sweep",
+    "lengthScale": 0.22,
+    "waveAmp": 0.35,
+    "asymmetry": -0.45,
+    "mirrorX": true,
+    "textureType": 2,
+    "shine": 0.78,
+    "flyaways": 0.40
+   },
+   "variations": [
+    {
+     "id": "right_sweep",
+     "label": { "en": "Swept Right", "da": "Fejet til højre" },
+     "style": { "variantId": "right_sweep", "lengthScale": 0.22, "waveAmp": 0.35, "asymmetry": -0.45, "mirrorX": true, "textureType": 2, "shine": 0.78, "flyaways": 0.40 }
+    },
+    {
+     "id": "left_sweep",
+     "label": { "en": "Swept Left", "da": "Fejet til venstre" },
+     "style": { "variantId": "left_sweep", "lengthScale": 0.22, "waveAmp": 0.35, "asymmetry": 0.45, "mirrorX": false, "textureType": 2, "shine": 0.78, "flyaways": 0.40 }
+    },
+    {
+     "id": "hollywood_lob",
+     "label": { "en": "Glam S-Wave", "da": "Glamour bølge" },
+     "style": { "variantId": "hollywood_lob", "lengthScale": 0.28, "crownLift": 0.24, "volumeScale": 0.18, "waveAmp": 0.58, "asymmetry": 0.36, "textureType": 2, "shine": 0.88, "flyaways": 0.35 }
+    },
+    {
+     "id": "curtain_asym",
+     "label": { "en": "Feathered Fringe", "da": "Fjerlet pandehår" },
+     "style": { "variantId": "curtain_asym", "lengthScale": 0.16, "waveAmp": 0.42, "asymmetry": -0.32, "bangs": "wispy", "textureType": 2, "shine": 0.74, "flyaways": 0.52 }
+    }
+   ],
+   "label": { "da": "Side-fejet lob", "en": "Side-Swept Lob" },
+   "mesh": "Hair_bob01",
+   "license": "CC0",
+   "source": "MakeHuman system assets: hair/bob01 (sculpted side-swept lob)"
+  },
+  {
+   "id": "wolf_shag",
+   "file": "hair_bob01.glb",
+   "category": "medium",
+   "style": {
+    "variantId": "classic_wolf",
+    "lengthScale": 0.18,
+    "crownLift": 0.30,
+    "volumeScale": 0.22,
+    "waveAmp": 0.64,
+    "sweptBack": -0.22,
+    "bangs": "wispy",
+    "textureType": 2,
+    "shine": 0.62,
+    "flyaways": 0.74
+   },
+   "variations": [
+    {
+     "id": "classic_wolf",
+     "label": { "en": "Layered Wolf", "da": "Lagdelt wolf cut" },
+     "style": { "variantId": "classic_wolf", "lengthScale": 0.18, "crownLift": 0.30, "volumeScale": 0.22, "waveAmp": 0.64, "sweptBack": -0.22, "bangs": "wispy", "textureType": 2, "shine": 0.62, "flyaways": 0.74 }
+    },
+    {
+     "id": "shag_curtain",
+     "label": { "en": "70s Curtain Shag", "da": "70'er shag" },
+     "style": { "variantId": "shag_curtain", "lengthScale": 0.26, "crownLift": 0.24, "volumeScale": 0.28, "waveAmp": 0.56, "bangs": "curtain", "textureType": 2, "shine": 0.64, "flyaways": 0.70 }
+    },
+    {
+     "id": "edgy_mullet",
+     "label": { "en": "Modern Mullet", "da": "Moderne mullet" },
+     "style": { "variantId": "edgy_mullet", "lengthScale": 0.38, "crownLift": 0.42, "sideTaper": 0.45, "waveAmp": 0.52, "bangs": "wispy", "scalpFade": 0.40, "textureType": 2, "shine": 0.60, "flyaways": 0.78 }
+    },
+    {
+     "id": "curly_wolf",
+     "label": { "en": "Curly Wolf Shag", "da": "Krøllet wolf cut" },
+     "style": { "variantId": "curly_wolf", "lengthScale": 0.14, "crownLift": 0.28, "volumeScale": 0.36, "waveAmp": 0.84, "bangs": "curly_fringe", "textureType": 3, "shine": 0.58, "flyaways": 0.80 }
+    }
+   ],
+   "label": { "da": "Lagdelt wolf cut", "en": "Wolf Shag" },
+   "mesh": "Hair_bob01",
+   "license": "CC0",
+   "source": "MakeHuman system assets: hair/bob01 (sculpted wolf shag)"
+  },
+  {
+   "id": "curtains_90s",
+   "file": "hair_bob02.glb",
+   "sex": "male",
+   "category": "medium",
+   "style": {
+    "variantId": "center_90s",
+    "lengthScale": -0.35,
+    "sideTaper": -0.18,
+    "waveAmp": 0.28,
+    "sweptBack": -0.34,
+    "bangs": "curtain",
+    "textureType": 2,
+    "shine": 0.68,
+    "flyaways": 0.52
+   },
+   "variations": [
+    {
+     "id": "center_90s",
+     "label": { "en": "Center Part Flow", "da": "90'er midterskilning" },
+     "style": { "variantId": "center_90s", "lengthScale": -0.35, "sideTaper": -0.18, "waveAmp": 0.28, "sweptBack": -0.34, "bangs": "curtain", "textureType": 2, "shine": 0.68, "flyaways": 0.52 }
+    },
+    {
+     "id": "taper_curtains",
+     "label": { "en": "Tapered Curtains", "da": "Tapered gardiner" },
+     "style": { "variantId": "taper_curtains", "lengthScale": -0.42, "sideTaper": 0.38, "waveAmp": 0.24, "sweptBack": -0.25, "bangs": "curtain", "scalpFade": 0.62, "shine": 0.70, "flyaways": 0.42 }
+    },
+    {
+     "id": "bro_flow",
+     "label": { "en": "Shoulder Hockey Flow", "da": "Langt surferhår" },
+     "style": { "variantId": "bro_flow", "lengthScale": 0.05, "sideTaper": -0.22, "volumeScale": 0.14, "waveAmp": 0.48, "sweptBack": 0.22, "textureType": 2, "shine": 0.66, "flyaways": 0.60 }
+    },
+    {
+     "id": "sleek_part",
+     "label": { "en": "Sleek Middle Part", "da": "Glat midterskilning" },
+     "style": { "variantId": "sleek_part", "lengthScale": -0.30, "volumeScale": -0.12, "waveAmp": 0.06, "bangs": "curtain", "shine": 0.86, "flyaways": 0.25 }
+    }
+   ],
+   "label": { "da": "90'er midterskilning", "en": "90s Curtains" },
+   "mesh": "Hair_bob02",
+   "license": "CC0",
+   "source": "MakeHuman system assets: hair/bob02 (sculpted curtain crop)"
+  },
+  {
+   "id": "long01",
+   "file": "hair_long01.glb",
+   "sex": "female",
+   "category": "long",
+   "style": {
+    "variantId": "silky_long",
+    "textureType": 1,
+    "shine": 0.88,
+    "flyaways": 0.34
+   },
+   "variations": [
+    {
+     "id": "silky_long",
+     "label": { "en": "Sleek Straight", "da": "Silkeglat langt" },
+     "style": { "variantId": "silky_long", "shine": 0.92, "flyaways": 0.26 }
+    },
+    {
+     "id": "curtain_long",
+     "label": { "en": "Long Curtain Layers", "da": "Lange gardin-lag" },
+     "style": { "variantId": "curtain_long", "bangs": "curtain", "volumeScale": 0.12, "shine": 0.84, "flyaways": 0.46 }
+    },
+    {
+     "id": "blunt_long",
+     "label": { "en": "Full Blunt Bangs", "da": "Lige pandehår" },
+     "style": { "variantId": "blunt_long", "bangs": "blunt", "volumeScale": -0.06, "shine": 0.88, "flyaways": 0.28 }
+    },
+    {
+     "id": "rapunzel_extra",
+     "label": { "en": "Ultra Long Flow", "da": "Ekstra langt" },
+     "style": { "variantId": "rapunzel_extra", "lengthScale": 0.65, "crownLift": 0.16, "volumeScale": 0.16, "waveAmp": 0.20, "shine": 0.86, "flyaways": 0.44 }
+    }
+   ],
+   "label": { "da": "Langt & glat", "en": "Long Straight" },
+   "mesh": "Hair_long01",
+   "license": "CC0",
+   "source": "MakeHuman system assets: hair/long01"
+  },
+  {
+   "id": "beach_waves",
+   "file": "hair_long01.glb",
+   "sex": "female",
+   "category": "long",
+   "style": {
+    "variantId": "salt_waves",
+    "lengthScale": 0.08,
+    "sideTaper": -0.18,
+    "volumeScale": 0.24,
+    "waveAmp": 0.85,
+    "textureType": 2,
+    "shine": 0.68,
+    "flyaways": 0.62
+   },
+   "variations": [
+    {
+     "id": "salt_waves",
+     "label": { "en": "Loose Beach Waves", "da": "Løse strandbølger" },
+     "style": { "variantId": "salt_waves", "lengthScale": 0.08, "sideTaper": -0.18, "volumeScale": 0.24, "waveAmp": 0.85, "textureType": 2, "shine": 0.68, "flyaways": 0.62 }
+    },
+    {
+     "id": "boho_wispy",
+     "label": { "en": "Boho Wispy Fringe", "da": "Boho wispy" },
+     "style": { "variantId": "boho_wispy", "lengthScale": 0.16, "sideTaper": -0.15, "volumeScale": 0.20, "waveAmp": 0.78, "bangs": "wispy", "textureType": 2, "shine": 0.64, "flyaways": 0.70 }
+    },
+    {
+     "id": "glam_blowout",
+     "label": { "en": "Blowout Waves", "da": "Voluminøse bølger" },
+     "style": { "variantId": "glam_blowout", "lengthScale": 0.12, "crownLift": 0.30, "sideTaper": -0.24, "volumeScale": 0.38, "waveAmp": 0.68, "bangs": "curtain", "textureType": 2, "shine": 0.86, "flyaways": 0.45 }
+    },
+    {
+     "id": "mermaid_extra",
+     "label": { "en": "Mermaid Extra Long", "da": "Havfrue ekstra lang" },
+     "style": { "variantId": "mermaid_extra", "lengthScale": 0.56, "volumeScale": 0.28, "waveAmp": 0.90, "textureType": 2, "shine": 0.74, "flyaways": 0.64 }
+    }
+   ],
+   "label": { "da": "Strandbølger", "en": "Beach Waves" },
+   "mesh": "Hair_long01",
+   "license": "CC0",
+   "source": "MakeHuman system assets: hair/long01 (sculpted beach waves)"
+  },
+  {
+   "id": "layered_curls",
+   "file": "hair_long01.glb",
+   "sex": "female",
+   "category": "long",
+   "style": {
+    "variantId": "bouncy_curls",
+    "lengthScale": -0.05,
+    "crownLift": 0.22,
+    "sideTaper": -0.26,
+    "volumeScale": 0.46,
+    "waveAmp": 0.92,
+    "textureType": 3,
+    "shine": 0.72,
+    "flyaways": 0.72
+   },
+   "variations": [
+    {
+     "id": "bouncy_curls",
+     "label": { "en": "Bouncy Spirals", "da": "Spændstige krøller" },
+     "style": { "variantId": "bouncy_curls", "lengthScale": -0.05, "crownLift": 0.22, "sideTaper": -0.26, "volumeScale": 0.46, "waveAmp": 0.92, "textureType": 3, "shine": 0.72, "flyaways": 0.72 }
+    },
+    {
+     "id": "curtain_curls",
+     "label": { "en": "Framed Curls", "da": "Indrammede krøller" },
+     "style": { "variantId": "curtain_curls", "lengthScale": 0.05, "crownLift": 0.18, "sideTaper": -0.22, "volumeScale": 0.42, "waveAmp": 0.88, "bangs": "curly_fringe", "textureType": 3, "shine": 0.70, "flyaways": 0.74 }
+    },
+    {
+     "id": "big_ringlets",
+     "label": { "en": "Voluminous Halo", "da": "Stor volumen" },
+     "style": { "variantId": "big_ringlets", "lengthScale": 0.14, "crownLift": 0.34, "sideTaper": -0.34, "volumeScale": 0.62, "waveAmp": 0.95, "textureType": 3, "shine": 0.66, "flyaways": 0.82 }
+    },
+    {
+     "id": "glossy_coils",
+     "label": { "en": "Long Tight Coils", "da": "Lange tætte krøller" },
+     "style": { "variantId": "glossy_coils", "lengthScale": 0.02, "crownLift": 0.20, "sideTaper": -0.24, "volumeScale": 0.48, "waveAmp": 0.86, "bangs": "baby_hairs", "textureType": 4, "shine": 0.62, "flyaways": 0.76 }
+    }
+   ],
+   "label": { "da": "Lagdelte krøller", "en": "Layered Curls" },
+   "mesh": "Hair_long01",
+   "license": "CC0",
+   "source": "MakeHuman system assets: hair/long01 (sculpted Type 3 curls)"
+  },
+  {
+   "id": "half_up_flow",
+   "file": "hair_long01.glb",
+   "category": "long",
+   "style": {
+    "variantId": "half_up_knot",
+    "lengthScale": 0.08,
+    "crownLift": 0.20,
+    "volumeScale": 0.12,
+    "waveAmp": 0.32,
+    "attachmentMode": "half_up",
+    "textureType": 2,
+    "shine": 0.78,
+    "flyaways": 0.50
+   },
+   "variations": [
+    {
+     "id": "half_up_knot",
+     "label": { "en": "Half-Up Knot", "da": "Halvopsat knold" },
+     "style": { "variantId": "half_up_knot", "lengthScale": 0.08, "crownLift": 0.20, "volumeScale": 0.12, "waveAmp": 0.32, "attachmentMode": "half_up", "textureType": 2, "shine": 0.78, "flyaways": 0.50 }
+    },
+    {
+     "id": "curtain_half_up",
+     "label": { "en": "Curtain Half-Up", "da": "Halvopsat + gardiner" },
+     "style": { "variantId": "curtain_half_up", "lengthScale": 0.14, "crownLift": 0.16, "waveAmp": 0.38, "bangs": "curtain", "attachmentMode": "half_up", "textureType": 2, "shine": 0.80, "flyaways": 0.54 }
+    },
+    {
+     "id": "sleek_half_up",
+     "label": { "en": "Snatched Sleek Half", "da": "Glat halvopsat" },
+     "style": { "variantId": "sleek_half_up", "lengthScale": 0.25, "crownLift": 0.26, "volumeScale": -0.06, "waveAmp": 0.06, "bangs": "baby_hairs", "attachmentMode": "half_up", "textureType": 1, "shine": 0.92, "flyaways": 0.24 }
+    },
+    {
+     "id": "wavy_half_up",
+     "label": { "en": "Mermaid Half-Up", "da": "Bølget halvopsat" },
+     "style": { "variantId": "wavy_half_up", "lengthScale": 0.32, "crownLift": 0.22, "volumeScale": 0.26, "waveAmp": 0.76, "attachmentMode": "half_up", "textureType": 2, "shine": 0.74, "flyaways": 0.60 }
+    }
+   ],
+   "label": { "da": "Halvopsat langt", "en": "Half-Up Half-Down" },
+   "mesh": "Hair_long01",
+   "license": "CC0",
+   "source": "MakeHuman system assets: hair/long01 + half-up card cluster"
+  },
+  {
+   "id": "ponytail01",
+   "file": "hair_ponytail01.glb",
+   "sex": "female",
+   "category": "updo",
+   "style": {
+    "variantId": "sleek_low",
+    "textureType": 1,
+    "shine": 0.80,
+    "flyaways": 0.36
+   },
+   "variations": [
+    {
+     "id": "sleek_low",
+     "label": { "en": "Sleek Low Tail", "da": "Glat lav hestehale" },
+     "style": { "variantId": "sleek_low", "volumeScale": -0.08, "shine": 0.86, "flyaways": 0.28 }
+    },
+    {
+     "id": "curtain_low",
+     "label": { "en": "Curtain Low Tail", "da": "Gardiner + hestehale" },
+     "style": { "variantId": "curtain_low", "bangs": "curtain", "waveAmp": 0.22, "shine": 0.78, "flyaways": 0.44 }
+    },
+    {
+     "id": "wispy_low",
+     "label": { "en": "Romantic Tendrils", "da": "Bløde lokker" },
+     "style": { "variantId": "wispy_low", "bangs": "wispy", "volumeScale": 0.08, "waveAmp": 0.38, "shine": 0.72, "flyaways": 0.60 }
+    },
+    {
+     "id": "long_low",
+     "label": { "en": "Long Wavy Tail", "da": "Lang bølget hale" },
+     "style": { "variantId": "long_low", "lengthScale": 0.42, "waveAmp": 0.48, "textureType": 2, "shine": 0.74, "flyaways": 0.52 }
+    }
+   ],
+   "label": { "da": "Lav hestehale", "en": "Low Ponytail" },
+   "mesh": "Hair_ponytail01",
+   "license": "CC0",
+   "source": "MakeHuman system assets: hair/ponytail01"
+  },
+  {
+   "id": "high_ponytail",
+   "file": "hair_ponytail01.glb",
+   "sex": "female",
+   "category": "updo",
+   "style": {
+    "variantId": "snatched_high",
+    "lengthScale": 0.32,
+    "crownLift": 0.56,
+    "sideTaper": 0.42,
+    "sweptBack": 0.48,
+    "shine": 0.88,
+    "flyaways": 0.30
+   },
+   "variations": [
+    {
+     "id": "snatched_high",
+     "label": { "en": "Snatched Sleek", "da": "Stram høj" },
+     "style": { "variantId": "snatched_high", "lengthScale": 0.32, "crownLift": 0.56, "sideTaper": 0.42, "sweptBack": 0.48, "shine": 0.90, "flyaways": 0.24 }
+    },
+    {
+     "id": "baby_high",
+     "label": { "en": "Laid Baby Hairs", "da": "Med babyhår" },
+     "style": { "variantId": "baby_high", "lengthScale": 0.38, "crownLift": 0.58, "sideTaper": 0.45, "sweptBack": 0.52, "bangs": "baby_hairs", "shine": 0.90, "flyaways": 0.26 }
+    },
+    {
+     "id": "mega_high",
+     "label": { "en": "Mega High Tail", "da": "Ekstra lang høj" },
+     "style": { "variantId": "mega_high", "lengthScale": 0.68, "crownLift": 0.62, "sideTaper": 0.42, "sweptBack": 0.50, "waveAmp": 0.28, "shine": 0.86, "flyaways": 0.36 }
+    },
+    {
+     "id": "curly_high",
+     "label": { "en": "Voluminous Curls", "da": "Krøllet høj" },
+     "style": { "variantId": "curly_high", "lengthScale": 0.24, "crownLift": 0.54, "volumeScale": 0.34, "waveAmp": 0.78, "textureType": 3, "shine": 0.70, "flyaways": 0.62 }
+    }
+   ],
+   "label": { "da": "Høj hestehale", "en": "High Ponytail" },
+   "mesh": "Hair_ponytail01",
+   "license": "CC0",
+   "source": "MakeHuman system assets: hair/ponytail01 (sculpted high ponytail)"
+  },
+  {
+   "id": "messy_bun",
+   "file": "hair_short04.glb",
+   "sex": "female",
+   "category": "updo",
+   "style": {
+    "variantId": "undone_bun",
+    "lengthScale": -0.20,
+    "crownLift": 0.08,
+    "sideTaper": 0.18,
+    "sweptBack": 0.35,
+    "attachmentMode": "messy_bun",
+    "bangs": "wispy",
+    "shine": 0.66,
+    "flyaways": 0.74
+   },
+   "variations": [
+    {
+     "id": "undone_bun",
+     "label": { "en": "Undone Messy", "da": "Tilfældig knold" },
+     "style": { "variantId": "undone_bun", "lengthScale": -0.20, "crownLift": 0.08, "sideTaper": 0.18, "sweptBack": 0.35, "attachmentMode": "messy_bun", "bangs": "wispy", "shine": 0.66, "flyaways": 0.74 }
+    },
+    {
+     "id": "curtain_bun",
+     "label": { "en": "Curtain Fringe Bun", "da": "Gardiner + knold" },
+     "style": { "variantId": "curtain_bun", "lengthScale": -0.22, "crownLift": 0.06, "sideTaper": 0.20, "sweptBack": 0.30, "attachmentMode": "messy_bun", "bangs": "curtain", "shine": 0.70, "flyaways": 0.66 }
+    },
+    {
+     "id": "sleek_top_knot",
+     "label": { "en": "Sleek Top Knot", "da": "Stram topknold" },
+     "style": { "variantId": "sleek_top_knot", "lengthScale": -0.30, "crownLift": -0.10, "sideTaper": 0.42, "volumeScale": -0.24, "sweptBack": 0.56, "attachmentMode": "top_knot", "bangs": "baby_hairs", "shine": 0.90, "flyaways": 0.18 }
+    },
+    {
+     "id": "curly_messy_bun",
+     "label": { "en": "Textured Pineapple", "da": "Krøllet knold" },
+     "style": { "variantId": "curly_messy_bun", "lengthScale": -0.20, "crownLift": 0.14, "volumeScale": 0.10, "attachmentMode": "messy_bun", "bangs": "curly_fringe", "textureType": 3, "shine": 0.60, "flyaways": 0.80 }
+    }
+   ],
+   "label": { "da": "Løs knold", "en": "Messy Bun & Knot" },
+   "mesh": "Hair_short04",
+   "license": "CC0",
+   "source": "MakeHuman system assets: hair/short04 + 3D layered bun cards"
+  },
+  {
+   "id": "space_buns",
+   "file": "hair_short04.glb",
+   "sex": "female",
+   "category": "updo",
+   "style": {
+    "variantId": "classic_space",
+    "lengthScale": -0.26,
+    "crownLift": -0.04,
+    "sideTaper": 0.28,
+    "volumeScale": -0.16,
+    "attachmentMode": "space_buns",
+    "shine": 0.78,
+    "flyaways": 0.44
+   },
+   "variations": [
+    {
+     "id": "classic_space",
+     "label": { "en": "Classic Space Buns", "da": "Klassiske double buns" },
+     "style": { "variantId": "classic_space", "lengthScale": -0.26, "crownLift": -0.04, "sideTaper": 0.28, "volumeScale": -0.16, "attachmentMode": "space_buns", "shine": 0.78, "flyaways": 0.44 }
+    },
+    {
+     "id": "curtain_space",
+     "label": { "en": "Curtain Bang Buns", "da": "Gardiner + buns" },
+     "style": { "variantId": "curtain_space", "lengthScale": -0.26, "sideTaper": 0.24, "volumeScale": -0.12, "attachmentMode": "space_buns", "bangs": "curtain", "shine": 0.76, "flyaways": 0.52 }
+    },
+    {
+     "id": "baby_space",
+     "label": { "en": "Sleek Baby Hairs", "da": "Glatte + babyhår" },
+     "style": { "variantId": "baby_space", "lengthScale": -0.28, "sideTaper": 0.36, "volumeScale": -0.22, "attachmentMode": "space_buns", "bangs": "baby_hairs", "shine": 0.88, "flyaways": 0.24 }
+    },
+    {
+     "id": "afro_puffs",
+     "label": { "en": "Double Puff Balls", "da": "Afro puff balls" },
+     "style": { "variantId": "afro_puffs", "lengthScale": -0.28, "sideTaper": 0.30, "volumeScale": -0.14, "attachmentMode": "puff_balls", "bangs": "baby_hairs", "textureType": 4, "shine": 0.52, "flyaways": 0.82 }
+    }
+   ],
+   "label": { "da": "Double space buns", "en": "Space Buns" },
+   "mesh": "Hair_short04",
+   "license": "CC0",
+   "source": "MakeHuman system assets: hair/short04 + dual layered bun cards"
+  },
+  {
+   "id": "claw_clip",
+   "file": "hair_short04.glb",
+   "sex": "female",
+   "category": "updo",
+   "style": {
+    "variantId": "french_twist",
+    "lengthScale": -0.24,
+    "crownLift": 0.08,
+    "sideTaper": 0.14,
+    "sweptBack": 0.42,
+    "attachmentMode": "claw_clip",
+    "bangs": "curtain",
+    "shine": 0.78,
+    "flyaways": 0.54
+   },
+   "variations": [
+    {
+     "id": "french_twist",
+     "label": { "en": "French Claw Twist", "da": "Fransk hårklemme" },
+     "style": { "variantId": "french_twist", "lengthScale": -0.24, "crownLift": 0.08, "sideTaper": 0.14, "sweptBack": 0.42, "attachmentMode": "claw_clip", "bangs": "curtain", "shine": 0.78, "flyaways": 0.54 }
+    },
+    {
+     "id": "tendril_clip",
+     "label": { "en": "90s Wispy Tendrils", "da": "90'er lokker" },
+     "style": { "variantId": "tendril_clip", "lengthScale": -0.22, "crownLift": 0.06, "sweptBack": 0.36, "attachmentMode": "claw_clip", "bangs": "wispy", "waveAmp": 0.32, "shine": 0.72, "flyaways": 0.64 }
+    },
+    {
+     "id": "sleek_clip",
+     "label": { "en": "Sleek Model-Off-Duty", "da": "Glat opsat" },
+     "style": { "variantId": "sleek_clip", "lengthScale": -0.28, "sideTaper": 0.36, "volumeScale": -0.20, "sweptBack": 0.58, "attachmentMode": "claw_clip", "shine": 0.90, "flyaways": 0.24 }
+    },
+    {
+     "id": "curly_clip",
+     "label": { "en": "Curly Cascade Clip", "da": "Krøllet klemme" },
+     "style": { "variantId": "curly_clip", "lengthScale": -0.18, "crownLift": 0.16, "volumeScale": 0.12, "waveAmp": 0.68, "attachmentMode": "claw_clip", "bangs": "curly_fringe", "textureType": 3, "shine": 0.64, "flyaways": 0.70 }
+    }
+   ],
+   "label": { "da": "Hårklemme-twist", "en": "Claw-Clip Twist" },
+   "mesh": "Hair_short04",
+   "license": "CC0",
+   "source": "MakeHuman system assets: hair/short04 + claw-clip cascade cards"
+  },
+  {
+   "id": "afro01",
+   "file": "hair_afro01.glb",
+   "category": "textured",
+   "style": {
+    "variantId": "natural_round",
+    "textureType": 4,
+    "shine": 0.44,
+    "flyaways": 0.72
+   },
+   "variations": [
+    {
+     "id": "natural_round",
+     "label": { "en": "Natural Afro", "da": "Naturlig afro" },
+     "style": { "variantId": "natural_round", "textureType": 4, "shine": 0.44, "flyaways": 0.72 }
+    },
+    {
+     "id": "tapered_afro",
+     "label": { "en": "Tapered Afro", "da": "Tapered afro" },
+     "style": { "variantId": "tapered_afro", "lengthScale": -0.26, "crownLift": 0.22, "sideTaper": 0.66, "volumeScale": -0.22, "scalpFade": 0.56, "textureType": 4, "shine": 0.46, "flyaways": 0.64 }
+    },
+    {
+     "id": "hi_top_afro",
+     "label": { "en": "Sculpted High-Top", "da": "Høj high-top" },
+     "style": { "variantId": "hi_top_afro", "lengthScale": -0.34, "crownLift": 0.62, "sideTaper": 0.78, "volumeScale": -0.26, "scalpFade": 0.88, "textureType": 4, "shine": 0.48, "flyaways": 0.50 }
+    },
+    {
+     "id": "defined_twistout",
+     "label": { "en": "Defined Twist-Out", "da": "Definerede krøller" },
+     "style": { "variantId": "defined_twistout", "crownLift": 0.16, "volumeScale": 0.20, "waveAmp": 0.65, "bangs": "baby_hairs", "textureType": 4, "shine": 0.56, "flyaways": 0.76 }
+    }
+   ],
+   "label": { "da": "Naturlig afro", "en": "Natural Afro" },
+   "mesh": "Hair_afro01",
+   "license": "CC0",
+   "source": "MakeHuman system assets: hair/afro01"
+  },
+  {
+   "id": "halo_curls",
+   "file": "hair_afro01.glb",
+   "category": "textured",
+   "style": {
+    "variantId": "full_halo",
+    "crownLift": 0.35,
+    "sideTaper": -0.28,
+    "volumeScale": 0.42,
+    "waveAmp": 0.45,
+    "textureType": 4,
+    "shine": 0.52,
+    "flyaways": 0.80
+   },
+   "variations": [
+    {
+     "id": "full_halo",
+     "label": { "en": "Full Halo Fro", "da": "Stor halo-afro" },
+     "style": { "variantId": "full_halo", "crownLift": 0.35, "sideTaper": -0.28, "volumeScale": 0.42, "waveAmp": 0.45, "textureType": 4, "shine": 0.52, "flyaways": 0.80 }
+    },
+    {
+     "id": "baby_halo",
+     "label": { "en": "Halo + Baby Hairs", "da": "Halo + babyhår" },
+     "style": { "variantId": "baby_halo", "crownLift": 0.32, "sideTaper": -0.24, "volumeScale": 0.38, "waveAmp": 0.48, "bangs": "baby_hairs", "textureType": 4, "shine": 0.54, "flyaways": 0.78 }
+    },
+    {
+     "id": "curly_taper_coils",
+     "label": { "en": "Curly Burst Fade", "da": "Burst-fade krøller" },
+     "style": { "variantId": "curly_taper_coils", "lengthScale": -0.32, "crownLift": 0.28, "sideTaper": 0.72, "volumeScale": -0.22, "scalpFade": 0.78, "textureType": 3, "shine": 0.55, "flyaways": 0.62 }
+    },
+    {
+     "id": "big_puff",
+     "label": { "en": "Crown Puff Duo", "da": "Dobbelt puff" },
+     "style": { "variantId": "big_puff", "lengthScale": -0.28, "sideTaper": 0.35, "volumeScale": -0.20, "attachmentMode": "puff_balls", "bangs": "baby_hairs", "textureType": 4, "shine": 0.50, "flyaways": 0.84 }
+    }
+   ],
+   "label": { "da": "Fyldige krøller", "en": "Halo Curls & Coils" },
+   "mesh": "Hair_afro01",
+   "license": "CC0",
+   "source": "MakeHuman system assets: hair/afro01 (sculpted halo curls)"
+  },
+  {
+   "id": "box_braids",
+   "file": "hair_braid01.glb",
+   "category": "textured",
+   "style": {
+    "variantId": "shoulder_braids",
+    "lengthScale": -0.10,
+    "volumeScale": -0.10,
+    "attachmentMode": "box_braids",
+    "textureType": 4,
+    "shine": 0.62,
+    "flyaways": 0.28
+   },
+   "variations": [
+    {
+     "id": "shoulder_braids",
+     "label": { "en": "Bob Box Braids", "da": "Skulder-box braids" },
+     "style": { "variantId": "shoulder_braids", "lengthScale": -0.10, "volumeScale": -0.10, "attachmentMode": "box_braids", "textureType": 4, "shine": 0.62, "flyaways": 0.28 }
+    },
+    {
+     "id": "long_box_braids",
+     "label": { "en": "Long Waist Braids", "da": "Lange box braids" },
+     "style": { "variantId": "long_box_braids", "lengthScale": 0.55, "volumeScale": -0.06, "attachmentMode": "box_braids", "textureType": 4, "shine": 0.64, "flyaways": 0.30 }
+    },
+    {
+     "id": "baby_box_braids",
+     "label": { "en": "Braids + Baby Hairs", "da": "Fletninger + babyhår" },
+     "style": { "variantId": "baby_box_braids", "lengthScale": 0.25, "volumeScale": -0.08, "attachmentMode": "box_braids", "bangs": "baby_hairs", "textureType": 4, "shine": 0.66, "flyaways": 0.24 }
+    },
+    {
+     "id": "classic_single_braid",
+     "label": { "en": "Single Back Braid", "da": "Klassisk rygfletning" },
+     "style": { "variantId": "classic_single_braid", "attachmentMode": "none", "textureType": 2, "shine": 0.68, "flyaways": 0.32 }
+    }
+   ],
+   "label": { "da": "Box braids", "en": "Box Braids" },
+   "mesh": "Hair_braid01",
+   "license": "CC0",
+   "source": "MakeHuman system assets: hair/braid01 + multi-strand braid cards"
+  },
+  {
+   "id": "cornrows",
+   "file": "hair_short04.glb",
+   "category": "textured",
+   "style": {
+    "variantId": "straight_rows",
+    "lengthScale": -0.36,
+    "crownLift": -0.22,
+    "sideTaper": 0.42,
+    "volumeScale": -0.34,
+    "attachmentMode": "cornrows",
+    "scalpFade": 0.80,
+    "textureType": 4,
+    "shine": 0.58,
+    "flyaways": 0.14
+   },
+   "variations": [
+    {
+     "id": "straight_rows",
+     "label": { "en": "Straight-Back Rows", "da": "Lige cornrows" },
+     "style": { "variantId": "straight_rows", "lengthScale": -0.36, "crownLift": -0.22, "sideTaper": 0.42, "volumeScale": -0.34, "attachmentMode": "cornrows", "scalpFade": 0.80, "textureType": 4, "shine": 0.58, "flyaways": 0.14 }
+    },
+    {
+     "id": "taper_rows",
+     "label": { "en": "Taper Fade Rows", "da": "Fade cornrows" },
+     "style": { "variantId": "taper_rows", "lengthScale": -0.40, "crownLift": -0.26, "sideTaper": 0.74, "volumeScale": -0.36, "attachmentMode": "cornrows", "scalpFade": 0.92, "textureType": 4, "shine": 0.56, "flyaways": 0.10 }
+    },
+    {
+     "id": "stitch_baby",
+     "label": { "en": "Stitch + Baby Hairs", "da": "Med babyhår" },
+     "style": { "variantId": "stitch_baby", "lengthScale": -0.34, "crownLift": -0.20, "sideTaper": 0.46, "volumeScale": -0.32, "attachmentMode": "cornrows", "bangs": "baby_hairs", "scalpFade": 0.84, "textureType": 4, "shine": 0.60, "flyaways": 0.16 }
+    },
+    {
+     "id": "rows_bun",
+     "label": { "en": "Cornrows into Bun", "da": "Cornrows i knold" },
+     "style": { "variantId": "rows_bun", "lengthScale": -0.34, "crownLift": -0.18, "sideTaper": 0.44, "volumeScale": -0.30, "attachmentMode": "top_knot", "bangs": "baby_hairs", "scalpFade": 0.82, "textureType": 4, "shine": 0.62, "flyaways": 0.16 }
+    }
+   ],
+   "label": { "da": "Cornrows", "en": "Cornrows" },
+   "mesh": "Hair_short04",
+   "license": "CC0",
+   "source": "MakeHuman system assets: hair/short04 + sculpted cornrow ridges & scalp fade"
+  },
+  {
+   "id": "dreadlocks",
+   "file": "hair_short04.glb",
+   "category": "textured",
+   "style": {
+    "variantId": "loose_locs",
+    "lengthScale": 0.12,
+    "volumeScale": -0.12,
+    "attachmentMode": "locs_loose",
+    "textureType": 4,
+    "shine": 0.48,
+    "flyaways": 0.36
+   },
+   "variations": [
+    {
+     "id": "loose_locs",
+     "label": { "en": "Shoulder Locs", "da": "Skulder-locs" },
+     "style": { "variantId": "loose_locs", "lengthScale": 0.12, "volumeScale": -0.12, "attachmentMode": "locs_loose", "textureType": 4, "shine": 0.48, "flyaways": 0.36 }
+    },
+    {
+     "id": "locs_bun_up",
+     "label": { "en": "Tied Locs Bun", "da": "Opsatte locs" },
+     "style": { "variantId": "locs_bun_up", "lengthScale": -0.26, "sideTaper": 0.32, "volumeScale": -0.20, "attachmentMode": "locs_bun", "scalpFade": 0.55, "textureType": 4, "shine": 0.50, "flyaways": 0.40 }
+    },
+    {
+     "id": "two_strand_twists",
+     "label": { "en": "Two-Strand Twists", "da": "Two-strand twists" },
+     "style": { "variantId": "two_strand_twists", "lengthScale": -0.04, "sideTaper": 0.18, "volumeScale": -0.10, "attachmentMode": "twists", "scalpFade": 0.45, "textureType": 4, "shine": 0.52, "flyaways": 0.34 }
+    },
+    {
+     "id": "long_swept_locs",
+     "label": { "en": "Long Flowing Locs", "da": "Lange locs" },
+     "style": { "variantId": "long_swept_locs", "lengthScale": 0.56, "asymmetry": 0.32, "attachmentMode": "locs_loose", "textureType": 4, "shine": 0.48, "flyaways": 0.40 }
+    }
+   ],
+   "label": { "da": "Dreadlocks & twists", "en": "Dreadlocks & Twists" },
+   "mesh": "Hair_short04",
+   "license": "CC0",
+   "source": "MakeHuman system assets: hair/short04 + layered loc/twist cards"
+  }
+ ]
+}

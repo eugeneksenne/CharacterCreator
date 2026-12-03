@@ -6,11 +6,17 @@ import androidx.lifecycle.viewModelScope
 import com.example.core.character.CharacterModel
 import com.example.core.character.ClothingCatalog
 import com.example.core.character.ClothingColors
+import com.example.core.character.ClothingItem
+import com.example.core.character.GarmentStyleSpec
+import com.example.core.character.GarmentStyler
 import com.example.core.character.HairStyle
+import com.example.core.character.HairStyleSpec
 import com.example.core.gltf.ExportOptions
 import com.example.core.gltf.GlbPack
 import com.example.core.gltf.SettingsCodec
 import com.example.core.simulation.ClothGarmentStats
+import com.example.core.simulation.ClothInteractionMode
+import com.example.core.simulation.GarmentPhysicsSpec
 import com.example.render.AndroidAssetProvider
 import com.example.render.AndroidTextureImageProcessor
 import com.example.render.CharacterScene
@@ -23,13 +29,478 @@ import kotlinx.coroutines.launch
 
 enum class StudioTab { BODY, FACE, LOOK, CLOTHES, MOTION, EXPORT }
 
+enum class WardrobeCategory(val labelKey: String) {
+    OUTFITS("cat_outfits"),
+    DRESSES("cat_dresses"),
+    TOPS("cat_tops"),
+    BOTTOMS("cat_bottoms"),
+    OUTERWEAR("cat_outerwear"),
+    SHOES("cat_shoes"),
+    UNDERWEAR("cat_underwear")
+}
+
+enum class LookOccasion(val id: String, val labelKey: String) {
+    ALL("all", "flt_all"),
+    NIGHTLIFE("nightlife", "flt_nightlife"),
+    BEACH("beach", "flt_beach"),
+    CASUAL("casual", "flt_casual")
+}
+
+data class CuratedLook(
+    val id: String,
+    val labelKey: String,
+    val occasion: LookOccasion,
+    val accentHex: String,
+    val maleItems: List<String>,
+    val femaleItems: List<String>,
+    val colors: Map<String, ClothingColors> = emptyMap(),
+    val styles: Map<String, GarmentStyleSpec> = emptyMap(),
+    val physics: Map<String, GarmentPhysicsSpec> = emptyMap()
+) {
+    fun itemsForSex(sex: String): List<String> =
+        if (sex == "female") femaleItems else maleItems
+}
+
+object CuratedWardrobeCatalog {
+    val LOOKS: List<CuratedLook> = listOf(
+        // NIGHTLIFE GOING-OUT SETS (5)
+        CuratedLook(
+            id = "velvet_penthouse",
+            labelKey = "look_velvet_penthouse",
+            occasion = LookOccasion.NIGHTLIFE,
+            accentHex = "#8b5cf6",
+            maleItems = listOf("vneck_tee", "evening_blazer", "leather_trousers", "chelsea_boots"),
+            femaleItems = listOf("satin_slip_dress", "chelsea_boots"),
+            colors = mapOf(
+                "vneck_tee" to ClothingColors("#14151b", "#8b5cf6"),
+                "evening_blazer" to ClothingColors("#161822", "#a78bfa"),
+                "leather_trousers" to ClothingColors("#14151b", "#2d313d"),
+                "satin_slip_dress" to ClothingColors("#191326", "#c49bff"),
+                "chelsea_boots" to ClothingColors("#14151b", "#3e414d")
+            ),
+            styles = mapOf(
+                "vneck_tee" to GarmentStyleSpec(cut = "vneck", necklineDepth = 0.78f, pattern = "solid"),
+                "satin_slip_dress" to GarmentStyleSpec(
+                    cut = "tank",
+                    sleeveLength = -1f,
+                    hemLength = -0.14f,
+                    necklineDepth = 0.68f,
+                    hemFlare = 0.22f,
+                    pattern = "ombre",
+                    patternScale = 10f
+                )
+            ),
+            physics = mapOf(
+                "satin_slip_dress" to GarmentPhysicsSpec(fabricPreset = "satin"),
+                "evening_blazer" to GarmentPhysicsSpec(fabricPreset = "wool_coat"),
+                "leather_trousers" to GarmentPhysicsSpec(fabricPreset = "leather")
+            )
+        ),
+        CuratedLook(
+            id = "cocktail_emerald",
+            labelKey = "look_cocktail_emerald",
+            occasion = LookOccasion.NIGHTLIFE,
+            accentHex = "#10b981",
+            maleItems = listOf("shirt", "evening_blazer", "tailored_trousers", "chelsea_boots"),
+            femaleItems = listOf("cocktail_dress", "chelsea_boots"),
+            colors = mapOf(
+                "shirt" to ClothingColors("#14161c", "#10b981"),
+                "evening_blazer" to ClothingColors("#12312a", "#d8c39e"),
+                "tailored_trousers" to ClothingColors("#181a22", "#385249"),
+                "cocktail_dress" to ClothingColors("#0d5c46", "#d8c39e"),
+                "chelsea_boots" to ClothingColors("#17181d", "#2e313b")
+            ),
+            physics = mapOf(
+                "cocktail_dress" to GarmentPhysicsSpec(fabricPreset = "satin"),
+                "shirt" to GarmentPhysicsSpec(fabricPreset = "satin")
+            )
+        ),
+        CuratedLook(
+            id = "neon_afterhours",
+            labelKey = "look_neon_afterhours",
+            occasion = LookOccasion.NIGHTLIFE,
+            accentHex = "#ec4899",
+            maleItems = listOf("oversized_tee", "cropped_jacket", "leather_trousers", "high_top_trainers"),
+            femaleItems = listOf("satin_camisole", "mini_skirt", "cropped_jacket", "high_top_trainers"),
+            colors = mapOf(
+                "oversized_tee" to ClothingColors("#171422", "#ec4899"),
+                "satin_camisole" to ClothingColors("#26142e", "#f472b6"),
+                "mini_skirt" to ClothingColors("#14151b", "#ec4899"),
+                "cropped_jacket" to ClothingColors("#191a22", "#7c3aed"),
+                "leather_trousers" to ClothingColors("#14151b", "#2f2640"),
+                "high_top_trainers" to ClothingColors("#16171e", "#ec4899")
+            ),
+            styles = mapOf(
+                "mini_skirt" to GarmentStyleSpec(
+                    cut = "crop",
+                    hemLength = -0.28f,
+                    hemFlare = 0.20f,
+                    pattern = "hem_trim",
+                    patternScale = 12f
+                ),
+                "satin_camisole" to GarmentStyleSpec(
+                    cut = "tank",
+                    sleeveLength = -1f,
+                    hemLength = -0.18f,
+                    necklineDepth = 0.62f,
+                    pattern = "hem_trim",
+                    patternScale = 12f
+                )
+            ),
+            physics = mapOf(
+                "cropped_jacket" to GarmentPhysicsSpec(fabricPreset = "leather"),
+                "mini_skirt" to GarmentPhysicsSpec(fabricPreset = "leather"),
+                "satin_camisole" to GarmentPhysicsSpec(fabricPreset = "satin")
+            )
+        ),
+        CuratedLook(
+            id = "atelier_evening",
+            labelKey = "look_atelier_evening",
+            occasion = LookOccasion.NIGHTLIFE,
+            accentHex = "#d97706",
+            maleItems = listOf("striped_oxford", "tailored_trousers", "camel_overcoat", "chelsea_boots"),
+            femaleItems = listOf("wrap_dress", "chelsea_boots"),
+            colors = mapOf(
+                "striped_oxford" to ClothingColors("#1f1c24", "#c7a36f"),
+                "tailored_trousers" to ClothingColors("#232028", "#c7a36f"),
+                "camel_overcoat" to ClothingColors("#3b2a22", "#c7a36f"),
+                "wrap_dress" to ClothingColors("#262230", "#d9a44a"),
+                "chelsea_boots" to ClothingColors("#1a1b20", "#5c432c")
+            ),
+            physics = mapOf(
+                "wrap_dress" to GarmentPhysicsSpec(fabricPreset = "silk_chiffon"),
+                "camel_overcoat" to GarmentPhysicsSpec(fabricPreset = "wool_coat")
+            )
+        ),
+        CuratedLook(
+            id = "club_monochrome",
+            labelKey = "look_club_monochrome",
+            occasion = LookOccasion.NIGHTLIFE,
+            accentHex = "#6366f1",
+            maleItems = listOf("polo_tee", "tailored_trousers", "chelsea_boots"),
+            femaleItems = listOf("colorblock_midi", "chelsea_boots"),
+            colors = mapOf(
+                "polo_tee" to ClothingColors("#1a1c26", "#a5b4fc"),
+                "tailored_trousers" to ClothingColors("#14151b", "#4f46e5"),
+                "colorblock_midi" to ClothingColors("#221a36", "#e8dce6"),
+                "chelsea_boots" to ClothingColors("#14151b", "#3e414d")
+            ),
+            physics = mapOf(
+                "colorblock_midi" to GarmentPhysicsSpec(fabricPreset = "satin")
+            )
+        ),
+
+        // BEACH & RESORT GOING-OUT SETS (4)
+        CuratedLook(
+            id = "sunset_cabana",
+            labelKey = "look_sunset_cabana",
+            occasion = LookOccasion.BEACH,
+            accentHex = "#f59e0b",
+            maleItems = listOf("linen_camp_shirt", "board_shorts"),
+            femaleItems = listOf("sundress"),
+            colors = mapOf(
+                "linen_camp_shirt" to ClothingColors("#f7efe2", "#e08a2c"),
+                "board_shorts" to ClothingColors("#107c8c", "#f59e0b"),
+                "sundress" to ClothingColors("#f7ede2", "#e07a5f")
+            ),
+            styles = mapOf(
+                "linen_camp_shirt" to GarmentStyleSpec(
+                    cut = "polo",
+                    necklineDepth = 0.60f,
+                    fitEase = 0.14f,
+                    pattern = "stripes",
+                    patternScale = 14f
+                ),
+                "sundress" to GarmentStyleSpec(
+                    cut = "tank",
+                    sleeveLength = -1f,
+                    necklineDepth = 0.45f,
+                    hemFlare = 0.34f,
+                    pattern = "ombre",
+                    patternScale = 10f
+                )
+            ),
+            physics = mapOf(
+                "linen_camp_shirt" to GarmentPhysicsSpec(fabricPreset = "linen"),
+                "board_shorts" to GarmentPhysicsSpec(fabricPreset = "linen"),
+                "sundress" to GarmentPhysicsSpec(fabricPreset = "silk_chiffon")
+            )
+        ),
+        CuratedLook(
+            id = "coral_boardwalk",
+            labelKey = "look_coral_boardwalk",
+            occasion = LookOccasion.BEACH,
+            accentHex = "#fb7185",
+            maleItems = listOf("tank_top", "board_shorts", "canvas_slipons"),
+            femaleItems = listOf("ribbed_crop_tank", "sarong_skirt", "canvas_slipons"),
+            colors = mapOf(
+                "tank_top" to ClothingColors("#f8fafc", "#0ea5e9"),
+                "board_shorts" to ClothingColors("#0f766e", "#fda4af"),
+                "ribbed_crop_tank" to ClothingColors("#fff7f5", "#fb7185"),
+                "sarong_skirt" to ClothingColors("#e15b64", "#fde68a"),
+                "canvas_slipons" to ClothingColors("#f5efe4", "#c2a57a")
+            ),
+            styles = mapOf(
+                "sarong_skirt" to GarmentStyleSpec(
+                    cut = "default",
+                    fitEase = 0.08f,
+                    hemFlare = 0.38f,
+                    pattern = "ombre",
+                    patternScale = 10f
+                )
+            ),
+            physics = mapOf(
+                "sarong_skirt" to GarmentPhysicsSpec(fabricPreset = "silk_chiffon"),
+                "ribbed_crop_tank" to GarmentPhysicsSpec(fabricPreset = "cotton_jersey")
+            )
+        ),
+        CuratedLook(
+            id = "island_breeze",
+            labelKey = "look_island_breeze",
+            occasion = LookOccasion.BEACH,
+            accentHex = "#06b6d4",
+            maleItems = listOf("vneck_tee", "shorts", "canvas_slipons"),
+            femaleItems = listOf("satin_camisole", "shorts", "canvas_slipons"),
+            colors = mapOf(
+                "vneck_tee" to ClothingColors("#f4f5fa", "#38bdf8"),
+                "satin_camisole" to ClothingColors("#e0f7fa", "#0284c7"),
+                "shorts" to ClothingColors("#d6c4a5", "#9c8a64"),
+                "canvas_slipons" to ClothingColors("#f0ece1", "#7ea8be")
+            ),
+            styles = mapOf(
+                "vneck_tee" to GarmentStyleSpec(
+                    cut = "vneck",
+                    necklineDepth = 0.65f,
+                    pattern = "ombre",
+                    patternScale = 10f
+                ),
+                "shorts" to GarmentStyleSpec(hemLength = -0.05f, pattern = "solid")
+            ),
+            physics = mapOf(
+                "satin_camisole" to GarmentPhysicsSpec(fabricPreset = "linen"),
+                "shorts" to GarmentPhysicsSpec(fabricPreset = "linen")
+            )
+        ),
+        CuratedLook(
+            id = "riviera_breton",
+            labelKey = "look_riviera_breton",
+            occasion = LookOccasion.BEACH,
+            accentHex = "#2563eb",
+            maleItems = listOf("longsleeve_tee", "shorts", "canvas_slipons"),
+            femaleItems = listOf("crop_tee", "sarong_skirt", "canvas_slipons"),
+            colors = mapOf(
+                "longsleeve_tee" to ClothingColors("#f2f1ec", "#20334f"),
+                "shorts" to ClothingColors("#c8b594", "#20334f"),
+                "crop_tee" to ClothingColors("#f2f1ec", "#20334f"),
+                "sarong_skirt" to ClothingColors("#1d4ed8", "#f2f1ec"),
+                "canvas_slipons" to ClothingColors("#f2efe8", "#1e40af")
+            ),
+            styles = mapOf(
+                "crop_tee" to GarmentStyleSpec(
+                    cut = "crop",
+                    hemLength = -0.22f,
+                    pattern = "breton",
+                    patternScale = 16f
+                )
+            ),
+            physics = mapOf(
+                "sarong_skirt" to GarmentPhysicsSpec(fabricPreset = "silk_chiffon"),
+                "longsleeve_tee" to GarmentPhysicsSpec(fabricPreset = "linen")
+            )
+        ),
+
+        // CASUAL GOING-OUT SETS (5)
+        CuratedLook(
+            id = "downtown_denim",
+            labelKey = "look_downtown_denim",
+            occasion = LookOccasion.CASUAL,
+            accentHex = "#3b82f6",
+            maleItems = listOf("tshirt", "denim_jacket", "jeans", "high_top_trainers"),
+            femaleItems = listOf("crop_tee", "denim_jacket", "mini_skirt", "high_top_trainers"),
+            colors = mapOf(
+                "tshirt" to ClothingColors("#f4f5fa", "#1e293b"),
+                "crop_tee" to ClothingColors("#f4f5fa", "#db6b97"),
+                "denim_jacket" to ClothingColors("#38577e", "#d4a96a"),
+                "jeans" to ClothingColors("#1f2937", "#374151"),
+                "mini_skirt" to ClothingColors("#2c476b", "#d4a96a"),
+                "high_top_trainers" to ClothingColors("#eceef2", "#38577e")
+            ),
+            physics = mapOf(
+                "denim_jacket" to GarmentPhysicsSpec(fabricPreset = "denim"),
+                "jeans" to GarmentPhysicsSpec(fabricPreset = "denim"),
+                "mini_skirt" to GarmentPhysicsSpec(fabricPreset = "denim")
+            )
+        ),
+        CuratedLook(
+            id = "street_bomber",
+            labelKey = "look_street_bomber",
+            occasion = LookOccasion.CASUAL,
+            accentHex = "#a78bfa",
+            maleItems = listOf("tshirt", "bomber_jacket", "cargo_pants", "high_top_trainers"),
+            femaleItems = listOf("crop_tee", "bomber_jacket", "cargo_pants", "high_top_trainers"),
+            colors = mapOf(
+                "tshirt" to ClothingColors("#f4f5fa", "#14151b"),
+                "crop_tee" to ClothingColors("#f4f5fa", "#7c3aed"),
+                "bomber_jacket" to ClothingColors("#1d2a42", "#e8decb"),
+                "cargo_pants" to ClothingColors("#3d4533", "#262b1f"),
+                "high_top_trainers" to ClothingColors("#eceef2", "#7c3aed")
+            ),
+            physics = mapOf(
+                "bomber_jacket" to GarmentPhysicsSpec(fabricPreset = "leather"),
+                "cargo_pants" to GarmentPhysicsSpec(fabricPreset = "linen")
+            )
+        ),
+        CuratedLook(
+            id = "weekend_brunch",
+            labelKey = "look_weekend_brunch",
+            occasion = LookOccasion.CASUAL,
+            accentHex = "#b88e5b",
+            maleItems = listOf("crew_sweater", "slim_chinos", "shoes"),
+            femaleItems = listOf("cap_sleeve_tee", "pleated_midi", "shoes"),
+            colors = mapOf(
+                "crew_sweater" to ClothingColors("#5a4638", "#cbb89d"),
+                "slim_chinos" to ClothingColors("#b8a382", "#8c7654"),
+                "cap_sleeve_tee" to ClothingColors("#f4ebe6", "#a85566"),
+                "pleated_midi" to ClothingColors("#8b5e71", "#eadad1"),
+                "shoes" to ClothingColors("#6b3f24", "#e9e3d7")
+            ),
+            physics = mapOf(
+                "crew_sweater" to GarmentPhysicsSpec(fabricPreset = "wool_coat"),
+                "pleated_midi" to GarmentPhysicsSpec(fabricPreset = "satin")
+            )
+        ),
+        CuratedLook(
+            id = "cafe_espresso",
+            labelKey = "look_cafe_espresso",
+            occasion = LookOccasion.CASUAL,
+            accentHex = "#a16207",
+            maleItems = listOf("striped_oxford", "jeans", "chelsea_boots"),
+            femaleItems = listOf("scoop_tee", "camel_overcoat", "jeans", "chelsea_boots"),
+            colors = mapOf(
+                "striped_oxford" to ClothingColors("#eef2f7", "#2c4c7e"),
+                "scoop_tee" to ClothingColors("#e8e2d8", "#5c4636"),
+                "camel_overcoat" to ClothingColors("#b88e5b", "#4f3723"),
+                "jeans" to ClothingColors("#324f78", "#233754"),
+                "chelsea_boots" to ClothingColors("#3b2a1e", "#231810")
+            ),
+            physics = mapOf(
+                "camel_overcoat" to GarmentPhysicsSpec(fabricPreset = "wool_coat"),
+                "jeans" to GarmentPhysicsSpec(fabricPreset = "denim")
+            )
+        ),
+        CuratedLook(
+            id = "campus_cozy",
+            labelKey = "look_campus_cozy",
+            occasion = LookOccasion.CASUAL,
+            accentHex = "#db6b97",
+            maleItems = listOf("colorblock_hoodie", "jeans", "high_top_trainers"),
+            femaleItems = listOf("cropped_hoodie", "pleated_midi", "high_top_trainers"),
+            colors = mapOf(
+                "colorblock_hoodie" to ClothingColors("#243044", "#d9a44a"),
+                "cropped_hoodie" to ClothingColors("#8a6d82", "#f0eaf2"),
+                "jeans" to ClothingColors("#3d5f8c", "#2a4468"),
+                "pleated_midi" to ClothingColors("#4b3b4e", "#d8c6dc"),
+                "high_top_trainers" to ClothingColors("#eceef2", "#db6b97")
+            ),
+            physics = mapOf(
+                "colorblock_hoodie" to GarmentPhysicsSpec(fabricPreset = "wool_coat"),
+                "cropped_hoodie" to GarmentPhysicsSpec(fabricPreset = "wool_coat"),
+                "pleated_midi" to GarmentPhysicsSpec(fabricPreset = "satin")
+            )
+        )
+    )
+
+    fun looksForOccasion(filter: String): List<CuratedLook> = when (filter) {
+        LookOccasion.NIGHTLIFE.id -> LOOKS.filter { it.occasion == LookOccasion.NIGHTLIFE }
+        LookOccasion.BEACH.id -> LOOKS.filter { it.occasion == LookOccasion.BEACH }
+        LookOccasion.CASUAL.id -> LOOKS.filter { it.occasion == LookOccasion.CASUAL }
+        else -> LOOKS
+    }
+}
+
+object WardrobeCatalogHelper {
+    private val DRESS_IDS = setOf(
+        "dress", "sundress", "cocktail_dress", "wrap_dress", "colorblock_midi", "satin_slip_dress"
+    )
+
+    fun categoryForItem(item: ClothingItem): WardrobeCategory = when {
+        item.id in DRESS_IDS -> WardrobeCategory.DRESSES
+        item.slot == "top" -> WardrobeCategory.TOPS
+        item.slot == "bottom" -> WardrobeCategory.BOTTOMS
+        item.slot == "outerwear" -> WardrobeCategory.OUTERWEAR
+        item.slot == "shoes" -> WardrobeCategory.SHOES
+        else -> WardrobeCategory.UNDERWEAR
+    }
+
+    fun filtersForCategory(category: WardrobeCategory): List<String> = when (category) {
+        WardrobeCategory.OUTFITS -> listOf("all", "nightlife", "beach", "casual")
+        WardrobeCategory.DRESSES -> listOf("all", "maxi", "midi", "cocktail", "sundress")
+        WardrobeCategory.TOPS -> listOf("all", "crop", "tank", "vneck", "long_sleeve", "tee_polo", "sweater", "hoodie")
+        WardrobeCategory.BOTTOMS -> listOf("all", "pants", "trousers", "skirts", "mini", "shorts")
+        WardrobeCategory.OUTERWEAR -> listOf("all", "jacket", "cropped", "coat")
+        WardrobeCategory.SHOES -> listOf("all", "sneakers", "boots")
+        WardrobeCategory.UNDERWEAR -> listOf("all", "briefs", "bra")
+    }
+
+    fun filterItems(
+        catalog: ClothingCatalog?,
+        category: WardrobeCategory,
+        cutFilter: String,
+        sex: String,
+        wornIds: Set<String>
+    ): List<ClothingItem> {
+        if (category == WardrobeCategory.OUTFITS) return emptyList()
+        val items = catalog?.items.orEmpty()
+        return items.filter { item ->
+            if (categoryForItem(item) != category) return@filter false
+            val sexOk = item.sex == null || item.sex == sex || item.id in wornIds
+            if (!sexOk) return@filter false
+            matchesCutFilter(item, cutFilter)
+        }
+    }
+
+    private fun matchesCutFilter(item: ClothingItem, filter: String): Boolean {
+        if (filter == "all") return true
+        return when (filter) {
+            "maxi" -> item.id in setOf("dress", "wrap_dress")
+            "midi" -> item.id == "colorblock_midi"
+            "cocktail" -> item.id in setOf("cocktail_dress", "satin_slip_dress")
+            "sundress" -> item.id == "sundress"
+            "crop" -> item.id in setOf("crop_tee", "cropped_hoodie", "ribbed_crop_tank") || item.style?.cut == "crop"
+            "tank" -> item.id in setOf("tank_top", "ribbed_crop_tank", "satin_camisole") || item.style?.cut == "tank"
+            "vneck" -> item.id in setOf("vneck_tee", "scoop_tee")
+            "long_sleeve" -> item.id in setOf("longsleeve_tee", "raglan_tee", "shirt", "striped_oxford", "crew_sweater")
+            "tee_polo" -> item.id in setOf("tshirt", "cap_sleeve_tee", "oversized_tee", "polo_tee", "linen_camp_shirt")
+            "sweater" -> item.id == "crew_sweater"
+            "hoodie" -> item.id in setOf("hoodie", "cropped_hoodie", "colorblock_hoodie")
+            "pants" -> item.id in setOf("jeans", "slim_chinos", "cargo_pants", "tailored_trousers", "leather_trousers")
+            "trousers" -> item.id in setOf("slim_chinos", "cargo_pants", "tailored_trousers", "leather_trousers")
+            "skirts" -> item.id in setOf("skirt", "mini_skirt", "pleated_midi", "sarong_skirt")
+            "mini" -> item.id == "mini_skirt"
+            "shorts" -> item.id in setOf("shorts", "athletic_shorts", "board_shorts")
+            "jacket" -> item.id in setOf("jacket", "cropped_jacket", "bomber_jacket", "denim_jacket", "evening_blazer")
+            "cropped" -> item.id in setOf("cropped_jacket", "bomber_jacket")
+            "coat" -> item.id in setOf("trenchcoat", "duster_coat", "camel_overcoat")
+            "sneakers" -> item.id in setOf("shoes", "high_top_trainers", "canvas_slipons")
+            "boots" -> item.id in setOf("boots", "chelsea_boots")
+            "briefs" -> item.slot == "underwear"
+            "bra" -> item.slot == "bra"
+            else -> true
+        }
+    }
+}
+
 data class CharacterUiState(
     val isReady: Boolean = false,
     val isBusy: Boolean = true,
     val statusMessage: String? = "Loading model...",
     val isError: Boolean = false,
     val lang: String = "en",
-    val activeTab: StudioTab = StudioTab.BODY,
+    val activeTab: StudioTab = StudioTab.CLOTHES,
+    val selectedCategory: WardrobeCategory = WardrobeCategory.OUTFITS,
+    val selectedCutFilter: String = "all",
+    val focusedGarmentId: String? = null,
+    val showStylistSheet: Boolean = false,
     val activeCameraPreset: String = "front",
     val sex: String = "male",
     val values: Map<String, Float> = CharacterModel.defaultValues(),
@@ -39,17 +510,25 @@ data class CharacterUiState(
     val eyeColor: String = CharacterModel.DEFAULT_TINTS.getValue("eyeColor"),
     val currentHairId: String? = null,
     val hairStyles: List<HairStyle> = emptyList(),
+    val hairStyleSpecs: Map<String, HairStyleSpec> = emptyMap(),
+    val selectedHairFilter: String = "all",
     val hairCollide: Boolean = true,
     val blink: Boolean = true,
     val lookMode: String = "camera",
     val clothingCatalog: ClothingCatalog? = null,
     val wornOutfit: List<String> = emptyList(),
     val clothColors: Map<String, ClothingColors> = emptyMap(),
+    val clothStyles: Map<String, GarmentStyleSpec> = emptyMap(),
     val underwearEnabled: Boolean = true,
     val clothEnabled: Boolean = true,
     val windStrength: Float = 0f,
     val breastPhysics: Boolean = true,
+    val interactionMode: ClothInteractionMode = ClothInteractionMode.ORBIT,
+    val clothPhysics: Map<String, GarmentPhysicsSpec> = emptyMap(),
+    val clothPinCount: Int = 0,
+    val hasDroppedGarment: Boolean = false,
     val clothStats: List<ClothGarmentStats> = emptyList(),
+    val activeLookId: String? = null,
     val activeClip: String? = null,
     val animPaused: Boolean = false,
     val animOneShot: Boolean = false,
@@ -92,16 +571,21 @@ class CharacterViewModel(application: Application) : AndroidViewModel(applicatio
         if (!scene.ready) return
         val anim = scene.animatorState()
         val cStats = synchronized(scene.lock) { scene.clothRuntime?.stats().orEmpty() }
+        val pinCount = scene.activePinCount()
+        val hasDropped = scene.hasAnyDroppedGarment()
         val cur = _uiState.value
         if (anim?.clip != cur.activeClip || anim?.paused != cur.animPaused ||
-            anim?.oneShot != cur.animOneShot || cStats != cur.clothStats
+            anim?.oneShot != cur.animOneShot || cStats != cur.clothStats ||
+            pinCount != cur.clothPinCount || hasDropped != cur.hasDroppedGarment
         ) {
             _uiState.update {
                 it.copy(
                     activeClip = anim?.clip,
                     animPaused = anim?.paused == true,
                     animOneShot = anim?.oneShot == true,
-                    clothStats = cStats
+                    clothStats = cStats,
+                    clothPinCount = pinCount,
+                    hasDroppedGarment = hasDropped
                 )
             }
         }
@@ -127,16 +611,22 @@ class CharacterViewModel(application: Application) : AndroidViewModel(applicatio
                 eyeColor = scene.eyeColor,
                 currentHairId = scene.currentHairId,
                 hairStyles = scene.hairManifest?.styles.orEmpty(),
+                hairStyleSpecs = scene.hairStyleSpecs.toMap(),
                 hairCollide = scene.hairCollideEnabled,
                 blink = scene.blinkEnabled,
                 lookMode = scene.lookMode,
                 clothingCatalog = scene.clothingCatalog,
                 wornOutfit = scene.wornOutfit.toList(),
                 clothColors = scene.clothColors.toMap(),
+                clothStyles = scene.clothStyles.toMap(),
                 underwearEnabled = scene.underwearEnabled,
                 clothEnabled = scene.clothEnabled,
                 windStrength = scene.windStrength,
                 breastPhysics = scene.breastPhysicsEnabled,
+                interactionMode = scene.interactionMode,
+                clothPhysics = scene.allGarmentPhysicsSpecs(),
+                clothPinCount = scene.activePinCount(),
+                hasDroppedGarment = scene.hasAnyDroppedGarment(),
                 activeClip = anim?.clip,
                 animPaused = anim?.paused == true,
                 animOneShot = anim?.oneShot == true,
@@ -151,6 +641,64 @@ class CharacterViewModel(application: Application) : AndroidViewModel(applicatio
         _uiState.update { it.copy(activeTab = tab) }
     }
 
+    fun selectWardrobeCategory(category: WardrobeCategory) {
+        _uiState.update { st ->
+            if (category == WardrobeCategory.OUTFITS) {
+                val activeFirst = st.wornOutfit.firstOrNull { id ->
+                    st.clothingCatalog?.items?.any { it.id == id && it.slot != "underwear" && it.slot != "bra" } == true
+                }
+                st.copy(
+                    selectedCategory = category,
+                    selectedCutFilter = "all",
+                    focusedGarmentId = activeFirst ?: st.focusedGarmentId
+                )
+            } else {
+                val items = WardrobeCatalogHelper.filterItems(
+                    catalog = st.clothingCatalog,
+                    category = category,
+                    cutFilter = "all",
+                    sex = st.sex,
+                    wornIds = st.wornOutfit.toSet()
+                )
+                val wornInCategory = items.firstOrNull { it.id in st.wornOutfit }?.id
+                st.copy(
+                    selectedCategory = category,
+                    selectedCutFilter = "all",
+                    focusedGarmentId = wornInCategory ?: items.firstOrNull()?.id
+                )
+            }
+        }
+    }
+
+    fun selectCutFilter(filter: String) {
+        _uiState.update { st ->
+            if (st.selectedCategory == WardrobeCategory.OUTFITS) {
+                st.copy(selectedCutFilter = filter)
+            } else {
+                val items = WardrobeCatalogHelper.filterItems(
+                    catalog = st.clothingCatalog,
+                    category = st.selectedCategory,
+                    cutFilter = filter,
+                    sex = st.sex,
+                    wornIds = st.wornOutfit.toSet()
+                )
+                val keepFocused = st.focusedGarmentId?.takeIf { fid -> items.any { it.id == fid } }
+                st.copy(
+                    selectedCutFilter = filter,
+                    focusedGarmentId = keepFocused ?: items.firstOrNull()?.id
+                )
+            }
+        }
+    }
+
+    fun focusGarment(id: String) {
+        _uiState.update { it.copy(focusedGarmentId = id) }
+    }
+
+    fun setShowStylistSheet(open: Boolean) {
+        _uiState.update { it.copy(showStylistSheet = open) }
+    }
+
     fun toggleLang() {
         _uiState.update { it.copy(lang = if (it.lang == "en") "da" else "en") }
     }
@@ -161,8 +709,15 @@ class CharacterViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun setSex(sex: String) {
+        val activeLook = _uiState.value.activeLookId?.let { id ->
+            CuratedWardrobeCatalog.LOOKS.firstOrNull { it.id == id }
+        }
         viewModelScope.launch(Dispatchers.IO) {
             scene.setSex(sex)
+            if (activeLook != null) {
+                val itemIds = activeLook.itemsForSex(sex)
+                scene.applyCuratedOutfit(itemIds, activeLook.colors, activeLook.styles, activeLook.physics)
+            }
             syncStateFromScene(status = null, isBusy = false)
         }
     }
@@ -195,6 +750,23 @@ class CharacterViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun selectHairFilter(filter: String) {
+        _uiState.update { it.copy(selectedHairFilter = filter) }
+    }
+
+    fun setHairStyle(id: String, spec: HairStyleSpec) {
+        scene.setHairStyle(id, spec)
+        _uiState.update { st ->
+            st.copy(hairStyleSpecs = st.hairStyleSpecs.toMutableMap().apply { put(id, spec) })
+        }
+    }
+
+    fun resetHairStyle(id: String) {
+        val st = _uiState.value.hairStyles.firstOrNull { it.id == id }
+        val defaultSpec = st?.style ?: st?.variations?.firstOrNull()?.style ?: HairStyleSpec()
+        setHairStyle(id, defaultSpec)
+    }
+
     fun setHairCollide(on: Boolean) {
         synchronized(scene.lock) { scene.hairCollideEnabled = on }
         _uiState.update { it.copy(hairCollide = on) }
@@ -216,9 +788,24 @@ class CharacterViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun wearItem(id: String) {
-        _uiState.update { it.copy(isBusy = true, statusMessage = Strings.t(it.lang, "clothLoading")) }
+        _uiState.update {
+            it.copy(
+                isBusy = true,
+                focusedGarmentId = id,
+                activeLookId = null,
+                statusMessage = Strings.t(it.lang, "clothLoading")
+            )
+        }
         viewModelScope.launch(Dispatchers.IO) {
             scene.wearItem(id)
+            syncStateFromScene(status = null, isBusy = false)
+        }
+    }
+
+    fun removeOutfitItem(id: String) {
+        _uiState.update { it.copy(activeLookId = null) }
+        viewModelScope.launch(Dispatchers.IO) {
+            scene.removeItem(id)
             syncStateFromScene(status = null, isBusy = false)
         }
     }
@@ -250,6 +837,73 @@ class CharacterViewModel(application: Application) : AndroidViewModel(applicatio
     fun setWindStrength(w: Float) {
         synchronized(scene.lock) { scene.windStrength = w }
         _uiState.update { it.copy(windStrength = w) }
+    }
+
+    fun setShirtStyle(id: String, spec: GarmentStyleSpec) {
+        scene.setGarmentStyle(id, spec)
+        _uiState.update { st ->
+            st.copy(clothStyles = st.clothStyles.toMutableMap().apply { put(id, spec) })
+        }
+    }
+
+    fun applyCutPreset(id: String, cut: String) {
+        val current = _uiState.value.clothStyles[id] ?: GarmentStyleSpec()
+        val preset = GarmentStyler.presetForCut(cut, current)
+        setShirtStyle(id, preset)
+    }
+
+    fun setInteractionMode(mode: ClothInteractionMode) {
+        scene.interactionMode = mode
+        _uiState.update { it.copy(interactionMode = mode) }
+    }
+
+    fun setGarmentPhysics(id: String, spec: GarmentPhysicsSpec) {
+        scene.setGarmentPhysics(id, spec)
+        _uiState.update { st ->
+            st.copy(clothPhysics = st.clothPhysics.toMutableMap().apply { put(id, spec) })
+        }
+    }
+
+    fun releaseAllClothPins(id: String? = null) {
+        scene.releaseAllPins(id)
+        syncRuntimeStats()
+    }
+
+    fun restoreClothPins(id: String? = null) {
+        scene.restoreDefaultPins(id)
+        syncRuntimeStats()
+    }
+
+    fun relaxCloth(id: String? = null) {
+        scene.relaxCloth(id)
+    }
+
+    fun resetClothDrape() {
+        scene.resetClothDrape()
+        syncRuntimeStats()
+    }
+
+    fun applyCuratedLook(look: CuratedLook) {
+        if (!scene.ready) return
+        val sex = _uiState.value.sex
+        val itemIds = look.itemsForSex(sex)
+        _uiState.update {
+            it.copy(
+                isBusy = true,
+                activeLookId = look.id,
+                focusedGarmentId = itemIds.firstOrNull(),
+                statusMessage = Strings.t(it.lang, "clothLoading")
+            )
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            scene.applyCuratedOutfit(
+                ids = itemIds,
+                colors = look.colors,
+                styles = look.styles,
+                physics = look.physics
+            )
+            syncStateFromScene(status = null, isBusy = false)
+        }
     }
 
     fun playClip(clip: String?) {

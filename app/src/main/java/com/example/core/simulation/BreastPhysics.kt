@@ -1,5 +1,6 @@
 package com.example.core.simulation
 
+import kotlinx.serialization.Serializable
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -9,6 +10,7 @@ import kotlin.math.sign
 import kotlin.math.sqrt
 import kotlin.math.tanh
 
+@Serializable
 data class BreastPhysicsConfig(
     val frequencyHz: Float = 2.6f,
     val dampingRatio: Float = 0.4f,
@@ -93,12 +95,36 @@ class BreastPhysics(val params: BreastPhysicsConfig = BreastPhysicsConfig()) {
 
         val BREAST_SUPPORT = mapOf(
             "tshirt" to 0.2f,
+            "tank_top" to 0.25f,
+            "crop_tee" to 0.2f,
+            "vneck_tee" to 0.2f,
+            "scoop_tee" to 0.2f,
+            "cap_sleeve_tee" to 0.2f,
+            "ribbed_crop_tank" to 0.3f,
+            "raglan_tee" to 0.22f,
+            "longsleeve_tee" to 0.22f,
+            "striped_oxford" to 0.25f,
+            "crew_sweater" to 0.26f,
+            "oversized_tee" to 0.12f,
+            "polo_tee" to 0.22f,
             "trenchcoat" to 0.3f,
+            "duster_coat" to 0.25f,
+            "camel_overcoat" to 0.3f,
             "bra" to 0.5f,
+            "sports_bra" to 0.72f,
             "shirt" to 0.25f,
             "hoodie" to 0.3f,
+            "cropped_hoodie" to 0.28f,
+            "colorblock_hoodie" to 0.3f,
             "dress" to 0.25f,
-            "jacket" to 0.2f
+            "sundress" to 0.25f,
+            "cocktail_dress" to 0.28f,
+            "wrap_dress" to 0.25f,
+            "colorblock_midi" to 0.26f,
+            "jacket" to 0.2f,
+            "cropped_jacket" to 0.2f,
+            "bomber_jacket" to 0.22f,
+            "denim_jacket" to 0.22f
         )
 
         fun zeroWeights(): Map<String, Float> = DYN_MORPHS.values.associateWith { 0f }

@@ -21,7 +21,7 @@ object ClothColliders {
         if (json == null) return emptyList()
         val set = json.cloth?.capsules
         if (!set.isNullOrEmpty()) {
-            return set.map { c ->
+            val mapped = set.map { c ->
                 val lim = when (val el = c.clothLimit) {
                     is JsonPrimitive -> when {
                         el.booleanOrNull == true -> "arms"
@@ -29,7 +29,7 @@ object ClothColliders {
                         else -> null
                     }
                     else -> null
-                }
+                } ?: if (c.name.startsWith("thigh") || c.name.startsWith("calf")) "thighs" else null
                 ClothCapsuleDef(
                     name = c.name,
                     from = c.from,
@@ -41,6 +41,9 @@ object ClothColliders {
                     radiusMorphs = c.radiusMorphs
                 )
             }
+            // Resolve external limb colliders (arms/hands) before core torso/hips/legs so hanging arms
+            // cannot drive garment vertices inward through covered torso, hip, or thigh capsules.
+            return mapped.sortedBy { if (it.clothLimit == "arms") 0 else 1 }
         }
         return json.capsules.filter { !it.sphere }.map { c ->
             ClothCapsuleDef(

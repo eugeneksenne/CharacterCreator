@@ -18,13 +18,121 @@ class ClothDrawFix(
 
         private fun hashKey(x: Int, y: Int, z: Int): Int =
             ((x * 73856093) xor (y * 19349663) xor (z * 83492791)) and (HB - 1)
+
+        /**
+         * Ensures raw skinned garment anchors (including pinned waistbands/collars/hems) sit cleanly outside
+         * same-facing underlying body/inner-garment vertices so tight or morphed fits never start buried in skin.
+         */
+        fun enforceAnchorSurfaceClearance(
+            anchors: FloatArray,
+            normals: FloatArray?,
+            lArr: FloatArray?,
+            pins: FloatArray,
+            skipMask: BooleanArray?,
+            minPinnedClear: Double,
+            minFreeClear: Double
+        ) {
+            if (lArr == null || lArr.isEmpty()) return
+            val sStride = ClothLayers.LAYER_STRIDE
+            val m = lArr.size / sStride
+            if (m == 0) return
+            val n = min(pins.size, anchors.size / 3)
+            val cell = DRAW_REACH.toDouble()
+            val r2 = cell * cell
+            val head = IntArray(HB) { -1 }
+            val next = IntArray(m)
+            var nParts = 0
+            for (j in 0 until m) {
+                val p = lArr[sStride * j + 6].toInt()
+                if (p >= nParts) nParts = min(ClothLayers.LAYER_PARTS, p + 1)
+                val k = hashKey(
+                    floor(lArr[sStride * j] / cell).toInt(),
+                    floor(lArr[sStride * j + 1] / cell).toInt(),
+                    floor(lArr[sStride * j + 2] / cell).toInt()
+                )
+                next[j] = head[k]
+                head[k] = j
+            }
+            if (nParts == 0) return
+            val best = DoubleArray(nParts)
+            val bestJ = IntArray(nParts)
+            for (i in 0 until n) {
+                if (skipMask != null && skipMask[i]) continue
+                // Only adjust structural fixed anchors (waistbands, collars, pinned seams);
+                // modifying anchors of free multi-layer vertices (e.g., jacket lapels/sleeves) corrupts rest-anchor tethers.
+                if (pins[i] < ClothModel.PIN_FIXED) continue
+                val o = 3 * i
+                val targetClear = minPinnedClear
+                if (targetClear <= 0.0) continue
+                var px = anchors[o].toDouble()
+                var py = anchors[o + 1].toDouble()
+                var pz = anchors[o + 2].toDouble()
+                val hasNorm = normals != null && o + 2 < normals.size
+                var cnx = 0.0; var cny = 0.0; var cnz = 0.0
+                if (hasNorm) {
+                    cnx = normals!![o].toDouble(); cny = normals[o + 1].toDouble(); cnz = normals[o + 2].toDouble()
+                    val l = hypot(hypot(cnx, cny), cnz)
+                    if (l > 1e-6) { cnx /= l; cny /= l; cnz /= l }
+                }
+                best.fill(r2)
+                bestJ.fill(-1)
+                val fx = px / cell; val fy = py / cell; val fz = pz / cell
+                val cx = floor(fx).toInt(); val cy = floor(fy).toInt(); val cz = floor(fz).toInt()
+                val sx = if (fx - cx < 0.5) -1 else 1
+                val sy = if (fy - cy < 0.5) -1 else 1
+                val sz = if (fz - cz < 0.5) -1 else 1
+                for (a in 0..1) for (b in 0..1) for (c in 0..1) {
+                    var j = head[hashKey(cx + a * sx, cy + b * sy, cz + c * sz)]
+                    while (j >= 0) {
+                        val q = sStride * j
+                        val p = lArr[q + 6].toInt()
+                        if (p in 0 until nParts) {
+                            val nx = lArr[q + 3].toDouble()
+                            val ny = lArr[q + 4].toDouble()
+                            val nz = lArr[q + 5].toDouble()
+                            val ndot = if (hasNorm) cnx * nx + cny * ny + cnz * nz else 1.0
+                            if (ndot > 0.50) {
+                                val dx = px - lArr[q]
+                                val dy = py - lArr[q + 1]
+                                val dz = pz - lArr[q + 2]
+                                val d2 = dx * dx + dy * dy + dz * dz
+                                val d = dx * nx + dy * ny + dz * nz
+                                if (d2 < best[p] && d >= -0.020 && d < targetClear) {
+                                    best[p] = d2
+                                    bestJ[p] = j
+                                }
+                            }
+                        }
+                        j = next[j]
+                    }
+                }
+                var moved = false
+                for (p in 0 until nParts) {
+                    val j = bestJ[p]
+                    if (j < 0) continue
+                    val q = sStride * j
+                    val nx = lArr[q + 3].toDouble(); val ny = lArr[q + 4].toDouble(); val nz = lArr[q + 5].toDouble()
+                    val d = (px - lArr[q]) * nx + (py - lArr[q + 1]) * ny + (pz - lArr[q + 2]) * nz
+                    if (d < targetClear && d >= -0.020) {
+                        val k2 = (targetClear - d).coerceAtMost(0.018)
+                        px += k2 * nx; py += k2 * ny; pz += k2 * nz
+                        moved = true
+                    }
+                }
+                if (moved) {
+                    anchors[o] = px.toFloat()
+                    anchors[o + 1] = py.toFloat()
+                    anchors[o + 2] = pz.toFloat()
+                }
+            }
+        }
     }
 
     private val n = sim.count
     private val free = BooleanArray(n) { sim.pin[it] < ClothModel.PIN_FIXED }
     private val slack = DoubleArray(n) { ClothSolver.limitSlackOf(params, sim.pin[it]).toDouble() }
-    private val th = params.thickness.toDouble()
-    private val thL = params.layerThickness.toDouble()
+    private var th = params.thickness.toDouble()
+    private var thL = params.layerThickness.toDouble()
     private val lp = ClothLayers.LAYER_PARTS
     private val lc = IntArray(n * lp) { -1 }
     private val head = IntArray(HB) { -1 }
@@ -32,20 +140,32 @@ class ClothDrawFix(
     private var next = IntArray(0)
     private var nextN = IntArray(0)
     private var xr: FloatArray? = null
+    private var nr: FloatArray? = null
     private var cr: FloatArray? = null
     private var lr: FloatArray? = null
     private var nParts = 0
     private val bestN = DoubleArray(lp)
     private val jN = IntArray(lp)
 
-    fun setRef(xref: FloatArray?, cref: FloatArray?, lref: FloatArray?) {
+    fun updatePinsAndParams(pins: FloatArray, params: ClothParams) {
+        th = params.thickness.toDouble()
+        thL = params.layerThickness.toDouble()
+        for (i in 0 until min(n, pins.size)) {
+            free[i] = pins[i] < ClothModel.PIN_FIXED
+            slack[i] = ClothSolver.limitSlackOf(params, pins[i]).toDouble()
+        }
+    }
+
+    fun setRef(xref: FloatArray?, cref: FloatArray?, lref: FloatArray?, nref: FloatArray? = null) {
         xr = xref?.copyOf()
+        nr = nref?.copyOf()
         cr = cref?.copyOf()
         lr = if (lref != null && lref.isNotEmpty()) lref.copyOf() else null
         lc.fill(-1)
         nParts = 0
         val lRef = lr ?: return
         val xRef = xr ?: return
+        val nRef = nr
         val sStride = ClothLayers.LAYER_STRIDE
         val m = lRef.size / sStride
         val cell = DRAW_REACH.toDouble()
@@ -70,6 +190,13 @@ class ClothDrawFix(
             val px = xRef[o].toDouble()
             val py = xRef[o + 1].toDouble()
             val pz = xRef[o + 2].toDouble()
+            val hasNorm = nRef != null && o + 2 < nRef.size
+            var cnx = 0.0; var cny = 0.0; var cnz = 0.0
+            if (hasNorm) {
+                cnx = nRef!![o].toDouble(); cny = nRef[o + 1].toDouble(); cnz = nRef[o + 2].toDouble()
+                val l = hypot(hypot(cnx, cny), cnz)
+                if (l > 1e-6) { cnx /= l; cny /= l; cnz /= l }
+            }
             best.fill(r2)
             val fx = px / cell; val fy = py / cell; val fz = pz / cell
             val cx = floor(fx).toInt(); val cy = floor(fy).toInt(); val cz = floor(fz).toInt()
@@ -82,13 +209,21 @@ class ClothDrawFix(
                     val q = sStride * j
                     val p = lRef[q + 6].toInt()
                     if (p in 0 until lp) {
-                        val dx = px - lRef[q]
-                        val dy = py - lRef[q + 1]
-                        val dz = pz - lRef[q + 2]
-                        val d2 = dx * dx + dy * dy + dz * dz
-                        if (d2 < best[p] && (dx * lRef[q + 3] + dy * lRef[q + 4] + dz * lRef[q + 5] >= -thL)) {
-                            best[p] = d2
-                            lc[lp * i + p] = j
+                        val lnx = lRef[q + 3].toDouble()
+                        val lny = lRef[q + 4].toDouble()
+                        val lnz = lRef[q + 5].toDouble()
+                        val ndot = if (hasNorm) cnx * lnx + cny * lny + cnz * lnz else 1.0
+                        if (!hasNorm || ndot >= -0.15) {
+                            val dx = px - lRef[q]
+                            val dy = py - lRef[q + 1]
+                            val dz = pz - lRef[q + 2]
+                            val d2 = dx * dx + dy * dy + dz * dz
+                            val signedDist = dx * lnx + dy * lny + dz * lnz
+                            val minDepth = if (hasNorm && ndot > 0.45) -0.040 else -thL
+                            if (d2 < best[p] && signedDist >= minDepth) {
+                                best[p] = d2
+                                lc[lp * i + p] = j
+                            }
                         }
                     }
                     j = next[j]
@@ -97,7 +232,13 @@ class ClothDrawFix(
         }
     }
 
-    fun apply(pArr: FloatArray, aArr: FloatArray, caps: FloatArray?, lArr: FloatArray?): Int {
+    fun apply(
+        pArr: FloatArray,
+        aArr: FloatArray,
+        caps: FloatArray?,
+        lArr: FloatArray?,
+        nArr: FloatArray? = nr
+    ): Int {
         val xRef = xr ?: return 0
         var moved = 0
         val kCount = (caps?.size ?: 0) / 7
@@ -107,27 +248,36 @@ class ClothDrawFix(
         val near = hasL && lRef != null && lRef.size == lArr!!.size
         val cell = DRAW_NEAR.toDouble()
         val r2 = cell * cell
-        if (near && lArr != null) {
-            val m = lArr.size / sStride
+        if (near) {
+            val lArrSafe = lArr!!
+            val m = lArrSafe.size / sStride
             if (nextN.size < m) nextN = IntArray(m)
             headN.fill(-1)
             for (j in 0 until m) {
                 val k = hashKey(
-                    floor(lArr[sStride * j] / cell).toInt(),
-                    floor(lArr[sStride * j + 1] / cell).toInt(),
-                    floor(lArr[sStride * j + 2] / cell).toInt()
+                    floor(lArrSafe[sStride * j] / cell).toInt(),
+                    floor(lArrSafe[sStride * j + 1] / cell).toInt(),
+                    floor(lArrSafe[sStride * j + 2] / cell).toInt()
                 )
                 nextN[j] = headN[k]
                 headN[k] = j
             }
         }
         val cRef = cr
+        val nRef = nArr ?: nr
         for (i in 0 until n) {
             if (!free[i]) continue
             val o = 3 * i
             var px = pArr[o].toDouble()
             var py = pArr[o + 1].toDouble()
             var pz = pArr[o + 2].toDouble()
+            val hasNorm = nRef != null && o + 2 < nRef.size
+            var cnx = 0.0; var cny = 0.0; var cnz = 0.0
+            if (hasNorm) {
+                cnx = nRef!![o].toDouble(); cny = nRef[o + 1].toDouble(); cnz = nRef[o + 2].toDouble()
+                val l = hypot(hypot(cnx, cny), cnz)
+                if (l > 1e-6) { cnx /= l; cny /= l; cnz /= l }
+            }
             var hit = false
             if (caps != null) {
                 for (k in 0 until kCount) {
@@ -175,7 +325,9 @@ class ClothDrawFix(
                     hit = true
                 }
             }
-            if (near && lArr != null && lRef != null) {
+            if (near) {
+                val lArrSafe = lArr!!
+                val lRefSafe = lRef!!
                 bestN.fill(r2)
                 jN.fill(-1)
                 val fx = px / cell; val fy = py / cell; val fz = pz / cell
@@ -187,14 +339,19 @@ class ClothDrawFix(
                     var j = headN[hashKey(cx + a * sx, cy + b * sy, cz + c * sz)]
                     while (j >= 0) {
                         val q = sStride * j
-                        val p = lArr[q + 6].toInt()
+                        val p = lArrSafe[q + 6].toInt()
                         if (p in 0 until lp) {
-                            val d2 = (px - lArr[q]) * (px - lArr[q]) +
-                                (py - lArr[q + 1]) * (py - lArr[q + 1]) +
-                                (pz - lArr[q + 2]) * (pz - lArr[q + 2])
-                            if (d2 < bestN[p]) {
-                                bestN[p] = d2
-                                jN[p] = j
+                            val ndot = if (hasNorm) {
+                                cnx * lArrSafe[q + 3] + cny * lArrSafe[q + 4] + cnz * lArrSafe[q + 5]
+                            } else 1.0
+                            if (!hasNorm || ndot >= -0.15) {
+                                val d2 = (px - lArrSafe[q]) * (px - lArrSafe[q]) +
+                                    (py - lArrSafe[q + 1]) * (py - lArrSafe[q + 1]) +
+                                    (pz - lArrSafe[q + 2]) * (pz - lArrSafe[q + 2])
+                                if (d2 < bestN[p]) {
+                                    bestN[p] = d2
+                                    jN[p] = j
+                                }
                             }
                         }
                         j = nextN[j]
@@ -204,25 +361,30 @@ class ClothDrawFix(
                     val j = jN[p]
                     if (j < 0 || j == lc[lp * i + p]) continue
                     val q = sStride * j
-                    if ((xRef[o] - lRef[q]) * lRef[q + 3] +
-                        (xRef[o + 1] - lRef[q + 1]) * lRef[q + 4] +
-                        (xRef[o + 2] - lRef[q + 2]) * lRef[q + 5] < -thL
-                    ) continue
-                    val nx = lArr[q + 3].toDouble(); val ny = lArr[q + 4].toDouble(); val nz = lArr[q + 5].toDouble()
-                    val d = (px - lArr[q]) * nx + (py - lArr[q + 1]) * ny + (pz - lArr[q + 2]) * nz
+                    val rnx = lRefSafe[q + 3].toDouble(); val rny = lRefSafe[q + 4].toDouble(); val rnz = lRefSafe[q + 5].toDouble()
+                    val ndot = if (hasNorm) cnx * rnx + cny * rny + cnz * rnz else 1.0
+                    val sameFacing = hasNorm && ndot > 0.45
+                    val minRefD = if (sameFacing) -0.040 else -thL
+                    val refD = (xRef[o] - lRefSafe[q]) * rnx +
+                        (xRef[o + 1] - lRefSafe[q + 1]) * rny +
+                        (xRef[o + 2] - lRefSafe[q + 2]) * rnz
+                    if (refD < minRefD) continue
+                    val nx = lArrSafe[q + 3].toDouble(); val ny = lArrSafe[q + 4].toDouble(); val nz = lArrSafe[q + 5].toDouble()
+                    val d = (px - lArrSafe[q]) * nx + (py - lArrSafe[q + 1]) * ny + (pz - lArrSafe[q + 2]) * nz
                     if (d >= thL) continue
                     val k2 = thL - d
                     px += k2 * nx; py += k2 * ny; pz += k2 * nz
                     hit = true
                 }
             }
-            if (hasL && lArr != null) {
+            if (hasL) {
+                val lArrSafe = lArr!!
                 for (p in 0 until nParts) {
                     val j = lc[lp * i + p]
                     if (j < 0) continue
                     val b = sStride * j
-                    val nx = lArr[b + 3].toDouble(); val ny = lArr[b + 4].toDouble(); val nz = lArr[b + 5].toDouble()
-                    val d = (px - lArr[b]) * nx + (py - lArr[b + 1]) * ny + (pz - lArr[b + 2]) * nz
+                    val nx = lArrSafe[b + 3].toDouble(); val ny = lArrSafe[b + 4].toDouble(); val nz = lArrSafe[b + 5].toDouble()
+                    val d = (px - lArrSafe[b]) * nx + (py - lArrSafe[b + 1]) * ny + (pz - lArrSafe[b + 2]) * nz
                     if (d >= thL) continue
                     val k2 = thL - d
                     px += k2 * nx; py += k2 * ny; pz += k2 * nz

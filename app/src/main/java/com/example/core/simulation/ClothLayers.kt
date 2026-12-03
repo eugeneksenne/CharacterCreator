@@ -17,8 +17,8 @@ data class DrawnLayerMesh(val positions: FloatArray, val normals: FloatArray)
 object ClothLayers {
     const val LAYER_SELECT = 0.12f
     const val LAYER_STRIDE = 7
-    const val LAYER_PARTS = 4
-    private val BODY_LAYER_BONES = Regex("^(pelvis|thigh|calf|foot|ball)")
+    const val LAYER_PARTS = 6
+    private val BODY_LAYER_BONES = Regex("^(pelvis|spine|chest|clavicle|upperarm|lowerarm|thigh|calf|foot|ball|neck)")
 
     fun bodyLayerMask(
         index: IntArray,
@@ -34,15 +34,26 @@ object ClothLayers {
             if (!drawn[v]) continue
             var bj = 0
             var bw = -1f
+            var matched = false
             for (q in 0 until 4) {
                 val w = skinWeight[4 * v + q]
                 if (w > bw) {
                     bw = w
                     bj = skinIndex[4 * v + q]
                 }
+                if (w >= 0.25f) {
+                    val bName = boneNames.getOrElse(skinIndex[4 * v + q]) { "" }
+                    if (BODY_LAYER_BONES.containsMatchIn(bName)) {
+                        matched = true
+                        break
+                    }
+                }
             }
-            val bName = boneNames.getOrElse(bj) { "" }
-            if (BODY_LAYER_BONES.containsMatchIn(bName)) ok[v] = 1
+            if (!matched) {
+                val bName = boneNames.getOrElse(bj) { "" }
+                if (BODY_LAYER_BONES.containsMatchIn(bName)) matched = true
+            }
+            if (matched) ok[v] = 1
         }
         return ok
     }

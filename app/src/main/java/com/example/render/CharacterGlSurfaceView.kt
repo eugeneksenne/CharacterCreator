@@ -2,47 +2,126 @@ package com.example.render
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.opengl.GLSurfaceView
+import android.graphics.SurfaceTexture
+import android.opengl.EGL14
+import android.opengl.EGLConfig
+import android.opengl.EGLContext
+import android.opengl.EGLDisplay
+import android.opengl.EGLSurface
+import android.util.Log
 import android.view.MotionEvent
+import android.view.TextureView
+import com.example.core.simulation.ClothInteractionMode
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 import kotlin.math.hypot
 
+/**
+ * Hardware-composited OpenGL ES 3.0 viewport built on [TextureView] + EGL14.
+ *
+ * Unlike [android.opengl.GLSurfaceView] (which inherits from SurfaceView and creates a separate
+ * WindowManager layer participating in SurfaceSyncGroup transactions), TextureView renders
+ * through HWUI's SurfaceTexture compositor and avoids WMS/VRI SurfaceSyncGroup 1000ms stalls
+ * during activity launch, Compose layout updates, and modal sheet transitions.
+ */
 @SuppressLint("ViewConstructor")
 class CharacterGlSurfaceView(
     context: Context,
     private val scene: CharacterScene,
-    onStatsUpdate: (() -> Unit)? = null
-) : GLSurfaceView(context) {
+    private val onStatsUpdate: (() -> Unit)? = null
+) : TextureView(context), TextureView.SurfaceTextureListener {
 
-    private val renderer: CharacterGlRenderer
+    var preserveEGLContextOnPause: Boolean = true
+
+    private var renderer: CharacterGlRenderer? = null
+    private var renderThread: GlRenderThread? = null
+    private var externallyPaused: Boolean = false
+
     private var lastX0 = 0f
     private var lastY0 = 0f
+    private var downX0 = 0f
+    private var downY0 = 0f
+    private var draggedBeyondTap = false
+    private var grabbingCloth = false
     private var lastPinchDist = 0f
     private var lastMidX = 0f
     private var lastMidY = 0f
     private var activePointers = 0
 
     init {
-        setEGLContextClientVersion(3)
-        setEGLConfigChooser(8, 8, 8, 8, 24, 0)
-        renderer = CharacterGlRenderer(scene, onStatsUpdate)
-        setRenderer(renderer)
-        renderMode = RENDERMODE_CONTINUOUSLY
+        isOpaque = true
+        surfaceTextureListener = this
+    }
+
+    fun onPause() {
+        externallyPaused = true
+        renderThread?.setPaused(true)
+    }
+
+    fun onResume() {
+        externallyPaused = false
+        renderThread?.setPaused(false)
+    }
+
+    override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
+        stopRenderThread()
+        val r = CharacterGlRenderer(scene, onStatsUpdate)
+        renderer = r
+        val t = GlRenderThread(surface, width.coerceAtLeast(1), height.coerceAtLeast(1), r)
+        t.setPaused(externallyPaused)
+        renderThread = t
+        t.start()
+    }
+
+    override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
+        renderThread?.onWindowResize(width.coerceAtLeast(1), height.coerceAtLeast(1))
+    }
+
+    override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
+        stopRenderThread()
+        return true
+    }
+
+    override fun onSurfaceTextureUpdated(surface: SurfaceTexture) = Unit
+
+    private fun stopRenderThread() {
+        val t = renderThread
+        renderThread = null
+        t?.requestExitAndWait()
+        renderer?.release()
+        renderer = null
     }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val w = width.coerceAtLeast(1).toFloat()
         val h = height.coerceAtLeast(1).toFloat()
+        val aspect = w / h
 
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 activePointers = 1
                 lastX0 = event.x
                 lastY0 = event.y
+                downX0 = event.x
+                downY0 = event.y
+                draggedBeyondTap = false
+                grabbingCloth = false
+                if (scene.interactionMode == ClothInteractionMode.GRAB) {
+                    val ndcX = (event.x / w) * 2f - 1f
+                    val ndcY = -((event.y / h) * 2f - 1f)
+                    grabbingCloth = scene.onClothTouchDown(ndcX, ndcY, aspect)
+                }
                 updateTouchGaze(event.x, event.y, w, h, true)
                 parent?.requestDisallowInterceptTouchEvent(true)
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
+                if (grabbingCloth) {
+                    scene.onClothTouchUp()
+                    grabbingCloth = false
+                }
+                draggedBeyondTap = true
                 activePointers = event.pointerCount
                 if (event.pointerCount >= 2) {
                     val dx = event.getX(0) - event.getX(1)
@@ -58,7 +137,16 @@ class CharacterGlSurfaceView(
                     val dy = event.y - lastY0
                     lastX0 = event.x
                     lastY0 = event.y
-                    scene.camera.orbit(-dx * 0.008f, dy * 0.008f)
+                    if (!draggedBeyondTap && hypot((event.x - downX0).toDouble(), (event.y - downY0).toDouble()) > 10.0) {
+                        draggedBeyondTap = true
+                    }
+                    if (grabbingCloth) {
+                        val ndcX = (event.x / w) * 2f - 1f
+                        val ndcY = -((event.y / h) * 2f - 1f)
+                        scene.onClothTouchMove(ndcX, ndcY, aspect)
+                    } else {
+                        scene.camera.orbit(-dx * 0.008f, dy * 0.008f)
+                    }
                     updateTouchGaze(event.x, event.y, w, h, true)
                 } else if (event.pointerCount >= 2) {
                     val x0 = event.getX(0); val y0 = event.getY(0)
@@ -85,6 +173,20 @@ class CharacterGlSurfaceView(
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (grabbingCloth) {
+                    scene.onClothTouchUp()
+                    grabbingCloth = false
+                } else if (
+                    event.actionMasked == MotionEvent.ACTION_UP &&
+                    !draggedBeyondTap &&
+                    scene.interactionMode == ClothInteractionMode.PIN
+                ) {
+                    val ndcX = (event.x / w) * 2f - 1f
+                    val ndcY = -((event.y / h) * 2f - 1f)
+                    if (scene.onClothPinTap(ndcX, ndcY, aspect) != null) {
+                        onStatsUpdate?.invoke()
+                    }
+                }
                 activePointers = 0
                 scene.touchActive = false
                 parent?.requestDisallowInterceptTouchEvent(false)
@@ -98,5 +200,236 @@ class CharacterGlSurfaceView(
         scene.touchNdcY = -((y / h) * 2f - 1f)
         scene.touchAspect = w / h
         scene.touchActive = active
+    }
+
+    private class GlRenderThread(
+        private val surfaceTexture: SurfaceTexture,
+        initialWidth: Int,
+        initialHeight: Int,
+        private val renderer: CharacterGlRenderer
+    ) : Thread("CC3D-GLThread") {
+
+        private val lock = ReentrantLock()
+        private val condition = lock.newCondition()
+
+        private var paused = false
+        private var shouldExit = false
+        private var exited = false
+        private var pendingWidth = initialWidth
+        private var pendingHeight = initialHeight
+        private var sizeChanged = true
+
+        private var eglDisplay: EGLDisplay = EGL14.EGL_NO_DISPLAY
+        private var eglContext: EGLContext = EGL14.EGL_NO_CONTEXT
+        private var eglSurface: EGLSurface = EGL14.EGL_NO_SURFACE
+
+        fun setPaused(pause: Boolean) {
+            lock.withLock {
+                paused = pause
+                condition.signalAll()
+            }
+        }
+
+        fun onWindowResize(w: Int, h: Int) {
+            lock.withLock {
+                pendingWidth = w
+                pendingHeight = h
+                sizeChanged = true
+                condition.signalAll()
+            }
+        }
+
+        fun requestExitAndWait() {
+            lock.withLock {
+                shouldExit = true
+                condition.signalAll()
+                val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(1200)
+                while (!exited) {
+                    val remaining = deadline - System.nanoTime()
+                    if (remaining <= 0L) break
+                    try {
+                        condition.awaitNanos(remaining)
+                    } catch (_: InterruptedException) {
+                        currentThread().interrupt()
+                        break
+                    }
+                }
+            }
+        }
+
+        override fun run() {
+            try {
+                if (!initEgl()) return
+                renderer.onSurfaceCreated(null, null)
+
+                while (true) {
+                    var w = 1
+                    var h = 1
+                    var resized = false
+                    lock.withLock {
+                        while (paused && !shouldExit) {
+                            try {
+                                condition.await()
+                            } catch (_: InterruptedException) {
+                                shouldExit = true
+                            }
+                        }
+                        if (shouldExit) return
+                        w = pendingWidth
+                        h = pendingHeight
+                        resized = sizeChanged
+                        sizeChanged = false
+                    }
+
+                    val frameStartNs = System.nanoTime()
+                    if (resized) {
+                        renderer.onSurfaceChanged(null, w, h)
+                    }
+                    renderer.onDrawFrame(null)
+                    if (!EGL14.eglSwapBuffers(eglDisplay, eglSurface)) {
+                        val err = EGL14.eglGetError()
+                        if (err == EGL14.EGL_CONTEXT_LOST) {
+                            Log.w(TAG, "EGL_CONTEXT_LOST; stopping render loop")
+                            break
+                        }
+                        try {
+                            sleep(8L)
+                        } catch (_: InterruptedException) {
+                            break
+                        }
+                    } else {
+                        val elapsedMs = (System.nanoTime() - frameStartNs) / 1_000_000L
+                        if (elapsedMs < 15L) {
+                            try {
+                                sleep(15L - elapsedMs)
+                            } catch (_: InterruptedException) {
+                                break
+                            }
+                        }
+                    }
+                }
+            } catch (t: Throwable) {
+                Log.e(TAG, "GL render thread failure", t)
+            } finally {
+                releaseEgl()
+                lock.withLock {
+                    exited = true
+                    condition.signalAll()
+                }
+            }
+        }
+
+        private fun initEgl(): Boolean {
+            eglDisplay = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
+            if (eglDisplay == EGL14.EGL_NO_DISPLAY) {
+                Log.e(TAG, "eglGetDisplay failed")
+                return false
+            }
+            val version = IntArray(2)
+            if (!EGL14.eglInitialize(eglDisplay, version, 0, version, 1)) {
+                Log.e(TAG, "eglInitialize failed")
+                return false
+            }
+
+            val cfg = chooseConfig(eglDisplay) ?: run {
+                Log.e(TAG, "No suitable EGLConfig found")
+                return false
+            }
+
+            val ctxAttribs3 = intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL14.EGL_NONE)
+            eglContext = EGL14.eglCreateContext(eglDisplay, cfg, EGL14.EGL_NO_CONTEXT, ctxAttribs3, 0)
+            if (eglContext == EGL14.EGL_NO_CONTEXT) {
+                Log.e(TAG, "eglCreateContext ES3 failed: ${EGL14.eglGetError()}")
+                return false
+            }
+
+            val surfAttribs = intArrayOf(EGL14.EGL_NONE)
+            eglSurface = EGL14.eglCreateWindowSurface(eglDisplay, cfg, surfaceTexture, surfAttribs, 0)
+            if (eglSurface == EGL14.EGL_NO_SURFACE) {
+                Log.e(TAG, "eglCreateWindowSurface failed: ${EGL14.eglGetError()}")
+                return false
+            }
+
+            if (!EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)) {
+                Log.e(TAG, "eglMakeCurrent failed: ${EGL14.eglGetError()}")
+                return false
+            }
+            EGL14.eglSwapInterval(eglDisplay, 1)
+            return true
+        }
+
+        private fun chooseConfig(display: EGLDisplay): EGLConfig? {
+            val attempts = listOf(
+                intArrayOf(
+                    EGL14.EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT_KHR,
+                    EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT,
+                    EGL14.EGL_RED_SIZE, 8,
+                    EGL14.EGL_GREEN_SIZE, 8,
+                    EGL14.EGL_BLUE_SIZE, 8,
+                    EGL14.EGL_ALPHA_SIZE, 8,
+                    EGL14.EGL_DEPTH_SIZE, 24,
+                    EGL14.EGL_STENCIL_SIZE, 0,
+                    EGL14.EGL_NONE
+                ),
+                intArrayOf(
+                    EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
+                    EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT,
+                    EGL14.EGL_RED_SIZE, 8,
+                    EGL14.EGL_GREEN_SIZE, 8,
+                    EGL14.EGL_BLUE_SIZE, 8,
+                    EGL14.EGL_ALPHA_SIZE, 8,
+                    EGL14.EGL_DEPTH_SIZE, 24,
+                    EGL14.EGL_STENCIL_SIZE, 0,
+                    EGL14.EGL_NONE
+                ),
+                intArrayOf(
+                    EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
+                    EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT,
+                    EGL14.EGL_RED_SIZE, 8,
+                    EGL14.EGL_GREEN_SIZE, 8,
+                    EGL14.EGL_BLUE_SIZE, 8,
+                    EGL14.EGL_ALPHA_SIZE, 8,
+                    EGL14.EGL_DEPTH_SIZE, 16,
+                    EGL14.EGL_STENCIL_SIZE, 0,
+                    EGL14.EGL_NONE
+                )
+            )
+            val configs = arrayOfNulls<EGLConfig>(1)
+            val numConfig = IntArray(1)
+            for (attribs in attempts) {
+                if (EGL14.eglChooseConfig(display, attribs, 0, configs, 0, 1, numConfig, 0) &&
+                    numConfig[0] > 0 && configs[0] != null
+                ) {
+                    return configs[0]
+                }
+            }
+            return null
+        }
+
+        private fun releaseEgl() {
+            if (eglDisplay != EGL14.EGL_NO_DISPLAY) {
+                EGL14.eglMakeCurrent(
+                    eglDisplay,
+                    EGL14.EGL_NO_SURFACE,
+                    EGL14.EGL_NO_SURFACE,
+                    EGL14.EGL_NO_CONTEXT
+                )
+                if (eglSurface != EGL14.EGL_NO_SURFACE) {
+                    EGL14.eglDestroySurface(eglDisplay, eglSurface)
+                    eglSurface = EGL14.EGL_NO_SURFACE
+                }
+                if (eglContext != EGL14.EGL_NO_CONTEXT) {
+                    EGL14.eglDestroyContext(eglDisplay, eglContext)
+                    eglContext = EGL14.EGL_NO_CONTEXT
+                }
+                EGL14.eglTerminate(eglDisplay)
+                eglDisplay = EGL14.EGL_NO_DISPLAY
+            }
+        }
+
+        companion object {
+            private const val TAG = "CharacterGlView"
+            private const val EGL_OPENGL_ES3_BIT_KHR = 0x0040
+        }
     }
 }

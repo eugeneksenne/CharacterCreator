@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -40,14 +41,19 @@ import com.example.core.gltf.SettingsCodec
 import com.example.ui.CharacterViewModel
 import com.example.ui.Strings
 import com.example.ui.components.StudioControlsPanel
+import com.example.ui.components.StudioStylistSheet
 import com.example.ui.components.ViewportPanel
 import com.example.ui.theme.CharacterCreatorTheme
+import com.example.ui.theme.LuxuryColors
 import java.io.ByteArrayOutputStream
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        )
         setContent {
             CharacterCreatorTheme {
                 CharacterCreatorApp()
@@ -171,7 +177,28 @@ fun CharacterCreatorApp(viewModel: CharacterViewModel = viewModel()) {
         context.startActivity(Intent.createChooser(sendIntent, Strings.t(uiState.lang, "exShare")))
     }
 
+    if (uiState.showStylistSheet) {
+        StudioStylistSheet(
+            uiState = uiState,
+            onDismiss = { viewModel.setShowStylistSheet(false) },
+            onApplyCuratedLook = viewModel::applyCuratedLook,
+            onFocusGarment = viewModel::focusGarment,
+            onWearItem = viewModel::wearItem,
+            onSetUnderwear = viewModel::setUnderwear,
+            onSetClothEnabled = viewModel::setClothEnabled,
+            onSetWindStrength = viewModel::setWindStrength,
+            onSetShirtStyle = viewModel::setShirtStyle,
+            onApplyCutPreset = viewModel::applyCutPreset,
+            onSetGarmentPhysics = viewModel::setGarmentPhysics,
+            onReleaseAllPins = viewModel::releaseAllClothPins,
+            onRestorePins = viewModel::restoreClothPins,
+            onRelaxCloth = viewModel::relaxCloth,
+            onResetClothDrape = viewModel::resetClothDrape
+        )
+    }
+
     Scaffold(
+        containerColor = LuxuryColors.Obsidian,
         contentWindowInsets = WindowInsets.safeDrawing
     ) { innerPadding ->
         BoxWithConstraints(
@@ -185,21 +212,26 @@ fun CharacterCreatorApp(viewModel: CharacterViewModel = viewModel()) {
                 StudioControlsPanel(
                     uiState = uiState,
                     onSelectTab = viewModel::selectTab,
+                    onSelectCategory = viewModel::selectWardrobeCategory,
+                    onSelectCutFilter = viewModel::selectCutFilter,
+                    onFocusGarment = viewModel::focusGarment,
+                    onApplyCuratedLook = viewModel::applyCuratedLook,
+                    onOpenStylistSheet = { viewModel.setShowStylistSheet(true) },
                     onSelectCameraPreset = viewModel::setCameraPreset,
                     onSetSex = viewModel::setSex,
                     onSetSlider = viewModel::setSlider,
                     onSetColor = viewModel::setColor,
                     onSetHair = viewModel::setHair,
+                    onSelectHairFilter = viewModel::selectHairFilter,
+                    onSetHairStyle = viewModel::setHairStyle,
+                    onResetHairStyle = viewModel::resetHairStyle,
                     onSetHairCollide = viewModel::setHairCollide,
                     onSetBlink = viewModel::setBlink,
                     onSetLookMode = viewModel::setLookMode,
                     onSetBreastPhysics = viewModel::setBreastPhysics,
                     onWearItem = viewModel::wearItem,
-                    onTakeOffSlot = viewModel::takeOffSlot,
-                    onSetUnderwear = viewModel::setUnderwear,
+                    onRemoveItem = viewModel::removeOutfitItem,
                     onSetClothColor = viewModel::setClothColor,
-                    onSetClothEnabled = viewModel::setClothEnabled,
-                    onSetWindStrength = viewModel::setWindStrength,
                     onPlayClip = viewModel::playClip,
                     onTogglePause = viewModel::togglePause,
                     onJump = viewModel::triggerJump,
@@ -222,6 +254,11 @@ fun CharacterCreatorApp(viewModel: CharacterViewModel = viewModel()) {
                     onSelectCameraPreset = viewModel::setCameraPreset,
                     onToggleLang = viewModel::toggleLang,
                     onReset = viewModel::resetAll,
+                    onOpenStylistSheet = { viewModel.setShowStylistSheet(true) },
+                    onSelectInteractionMode = viewModel::setInteractionMode,
+                    onReleaseAllPins = { viewModel.releaseAllClothPins(null) },
+                    onRestorePins = { viewModel.restoreClothPins(null) },
+                    onRelaxCloth = { viewModel.relaxCloth(null) },
                     onTogglePause = viewModel::togglePause,
                     onJump = viewModel::triggerJump,
                     onStatsTick = viewModel::syncRuntimeStats,
@@ -232,12 +269,12 @@ fun CharacterCreatorApp(viewModel: CharacterViewModel = viewModel()) {
             if (isWide) {
                 Row(modifier = Modifier.fillMaxSize()) {
                     viewport(Modifier.weight(1f).fillMaxHeight())
-                    controls(Modifier.width(360.dp).fillMaxHeight())
+                    controls(Modifier.width(390.dp).fillMaxHeight())
                 }
             } else {
                 Column(modifier = Modifier.fillMaxSize()) {
-                    viewport(Modifier.fillMaxWidth().weight(0.48f))
-                    controls(Modifier.fillMaxWidth().weight(0.52f))
+                    viewport(Modifier.fillMaxWidth().weight(0.49f))
+                    controls(Modifier.fillMaxWidth().weight(0.51f))
                 }
             }
         }

@@ -387,9 +387,12 @@ class HairCollider(
         const val CLEAR_TO = 0.05f
 
         val CAPSULES = listOf(
-            HairCapsuleDef("upperarm_l", "lowerarm_l", 0.45f, 0.06f, false),
-            HairCapsuleDef("upperarm_r", "lowerarm_r", 0.45f, 0.06f, false),
-            HairCapsuleDef("spine_03", "neck_01", 0.8f, 0.11f, true)
+            HairCapsuleDef("neck_01", "head", 0.90f, 0.088f, false),
+            HairCapsuleDef("spine_03", "neck_01", 0.85f, 0.115f, true),
+            HairCapsuleDef("clavicle_l", "upperarm_l", 0.90f, 0.068f, false),
+            HairCapsuleDef("clavicle_r", "upperarm_r", 0.90f, 0.068f, false),
+            HairCapsuleDef("upperarm_l", "lowerarm_l", 0.45f, 0.062f, false),
+            HairCapsuleDef("upperarm_r", "lowerarm_r", 0.45f, 0.062f, false)
         )
     }
 
@@ -402,11 +405,11 @@ class HairCollider(
     } else IntArray(0)
 
     val weightedVertices: Int get() = verts.size
-    val radii = FloatArray(3)
+    val radii = FloatArray(CAPSULES.size)
     var cleared = false
         private set
-    val capA = Array(3) { FloatArray(3) }
-    val capB = Array(3) { FloatArray(3) }
+    val capA = Array(CAPSULES.size) { FloatArray(3) }
+    val capB = Array(CAPSULES.size) { FloatArray(3) }
     var collideFrom: Float = HAIR_COLLIDE_FROM
         private set
     var collideTo: Float = HAIR_COLLIDE_FROM + 0.08f
@@ -443,7 +446,7 @@ class HairCollider(
             val b = restHead(idx[k].second)
             a to QMath.vLerp(a, b, c.frac)
         }
-        val best = FloatArray(3) { Float.POSITIVE_INFINITY }
+        val best = FloatArray(CAPSULES.size) { Float.POSITIVE_INFINITY }
         for (vi in verts) {
             val x = hairMorphedPos[3 * vi]
             val y = hairMorphedPos[3 * vi + 1]

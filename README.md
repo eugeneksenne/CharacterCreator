@@ -1,141 +1,34 @@
-# CharacterCreator
+# CharacterCreator (Android)
 
-Realistic, engine-agnostic 3D character generator.
-Blender (headless, MPFB/MakeHuman) builds a rigged base body with morph targets and exports a GLB plus a
-JSON sidecar with per-morph joint offsets. Any engine (Three.js here; Unity/Godot/Unreal later) drives
-sliders, skeleton and skin colour at runtime.
+Native Kotlin, Jetpack Compose (Material 3), and OpenGL ES 3.0 3D character creator featuring parametric body & face morphing, procedural animations, XPBD cloth & breast physics, a built-in 54-piece 3D wardrobe with 14 curated nightlife, beach, and casual going-out outfit sets, real-time garment tailoring, and glTF 2.0 (`.glb`) export.
 
-Live viewer: https://dionysus.dk/webxr/charactercreator/
+## Core Capabilities
 
-## Status vs. scope v1
+- **Body, Face & Chest Morphing**: Male/female base anatomy, bipolar body and face sliders, corrective macro morphs, runtime skin/iris/hair/eyebrow/eyelash tinting, and optional female breast jiggle spring physics (`BreastPhysics`).
+- **Procedural Animations & Eye Life**: 12 built-in humanoid animations (idle + 3 variations, walk, walk backward, run, strafe left/right, jump, fall, land) driven by foot-planted IK, automatic blinking, and camera/touch look-at gaze (`EyeLife`).
+- **54-Piece Built-In Wardrobe & 14 Going-Out Outfit Sets**: Complete offline `clothing.json` catalog covering 14 male & female curated outfit sets across Nightlife, Beach, and Casual Going-Out occasions, underwear, bras & sports bras, 6 dresses (maxi, sundress, cocktail, satin slip, wrap, colorblock midi), 19 tops (tees, tanks, camisoles, linen camp shirts, polos, oxfords, sweaters, Breton long-sleeves, hoodies), 12 bottoms (jeans, chinos, cargo pants, tailored trousers, leather pants, skirts, sarong wrap skirt, shorts, board shorts), 8 outerwear pieces (midnight blazer, moto/bomber/denim jackets, trench/camel/duster coats), and 5 footwear styles with automatic slot conflict and layered occlusion zone culling.
+- **Hair Studio (`HairStyler` & `HairCardBuilder`) — 28 Male, Female & Unisex Styles × 4 Variations Each**: Curated `hair.json` library spanning Type 1–4 textures across Short Cuts & Fades, Medium & Layered Cuts, Long & Flowing Styles (incl. Half-Up Half-Down), Updos & Tied Styles (`Low/High Ponytail`, `Messy Bun`, `Space Buns`, `Claw-Clip Twist`), and Textured, Braided & Loc Styles (`Natural Afro`, `Halo Curls`, `Box Braids`, `Cornrows`, `Dreadlocks & Twists`). Includes 4 tailored variations per style, snap-on Modular Fronts (`Curtain`, `Blunt`, `Wispy`, `Baby Hairs`, `Curly Fringe`), 3-tier layered hair cards (scalp cap + volume/attachments + flyaways), Kajiya-Kay / Marschner dual-lobe anisotropic hair shading, procedural skin scalp fade blend, spring-bone swing physics (`HairSpringPhysics`), shoulder collision (`HairCollider`), and live sculpt sliders (`Length`, `Hairline Height`, `Crown`, `Side Taper`, `Volume`, `Waves`, `Shine`, `Scalp Fade`).
+- **Tailor & Cut Studio (`GarmentStyler`) & Curated Looks**: Apply 1-tap curated outfits (`CuratedWardrobeCatalog`) or transform fitted 3D garments non-destructively (`default`, `tank`, `cap_sleeve`, `vneck`, `scoop`, `crop`, `long_sleeve`, `oversized`, `polo`) with sleeve length, hem length, fit ease, neckline depth, and 9 procedural GLSL fabric patterns (`solid`, `stripes`, `breton`, `raglan`, `colorblock`, `ombre`, `chest_band`, `pinstripe`, `hem_trim`).
+- **XPBD Cloth Simulation**: Real-time 60 Hz XPBD cloth solver with body/garment capsule collisions, wind force, and multi-layer drape for dresses, skirts, and long coats.
+- **glTF 2.0 Export & Presets**: Exports configured characters (baked shape or full morph targets, rest or posed, with optional animations and metadata extras) to `.glb`, plus JSON/share-code settings import/export.
 
-| Scope v1 item | Status |
-|---|---|
-| Body: height, weight, muscle, proportions, sex, age (morph targets) | **Done** - sex is a male/female switch (default male), 16 linearised macro morphs, 5 bipolar body sliders. Height range capped (tall ~ +0.3 m instead of +0.7 m). 32 corrective morphs (`corr_A__B`, weight = inf(A) x inf(B)) restore the MakeHuman combined shapes at extremes (gender x age, weight x muscle, cup x firmness, ...). |
-| Female chest | **Done** - "Chest" section (female only): size, firmness, height, spacing, shape (MakeHuman CC0 breast macros + breast detail targets); limited breast physics (damped spring on 6 generated morphs, ~1 cm at a run, toggle). See [docs/BREAST_PHYSICS.md](docs/BREAST_PHYSICS.md). |
-| Skeleton follows body morphs (so animation does not distort) | **Done** - `output/base_body.joints.json` sidecar + `applySkeleton()` in `web/character.js`. |
-| Skin colour (runtime material baseColor) | **Done** - CC0 skin texture (albedo 2048 px + generated normal map) normalised to grey, tinted at runtime (see "Colour tints"). |
-| Standard humanoid rig | **Done** - MPFB `game_engine` rig (53 bones). Retarget test with Mixamo/KayKit clips: **planned**. |
-| Animation: idle (+ 3 variants), walk, run, walk backward, strafe left/right, jump / fall / land | **Done** - own procedural clips on canonical (VRM-style) joint names, rotations only, adapt to the current body (leg IK keeps feet planted). Baked to `output/animations/*.json` and `output/base_body_anim.glb`. See [docs/ANIMATION_PLAN.md](docs/ANIMATION_PLAN.md) and [docs/ANIMATION_CLIPS.md](docs/ANIMATION_CLIPS.md). |
-| Eyes (+ iris colour), eyebrows, eyelashes, teeth, tongue | **Done** - MakeHuman CC0 assets, fitted to every morph, rigid on the `head` bone. Blinking (MakeHuman eyelid expression units, random 2-6 s, 120-180 ms) and optional look-at camera/mouse (rigid eyeball-rotation morphs, clamped) - morph-only, no bone writes (`web/eyelife.js`). |
-| Face sliders | **Done** - 13 bipolar sliders (nose, mouth, chin, jaw, cheeks, eyes, forehead, ...) on 26 MakeHuman detail targets, "Face" UI section; eyes/brows/lashes/teeth/hair follow. |
-| Hair: swappable meshes + hair colour | **Done** - 8 CC0 styles (short02, bob02, long01, ponytail01, braid01, short04, bob01, afro01) as on-demand `output/hair_<id>.glb` + `output/hair.json`; colour picker; root-to-tip shade; optional shoulder/back capsule push-out in the vertex shader (toggle). No beard (none in the CC0 pack), no hair physics. |
-| Clothing: swappable parts fitted to the body | **Prototype** - T-shirt, jeans, skirt, shoes, shorts, long-sleeve shirt (collar, placket, cuffs) and hoodie (kangaroo pocket, rib bands, a hood lying down generated by project code; conflicts with the coat), a short jacket (outerwear over the T-shirt / shirt; conflicts with the coat, hoodie and dress), ankle boots (mid-calf leather shaft; jeans worn over them) (CC0 MakeHuman system pack), a dress (CC0 bodice + a simulated knee-length A-line skirt and belt generated by project code; occupies top + bottom, conflicts with the coat and jacket) and a long dark "Syndicate" coat (CC0 jacket cut at the waist + a floor-length skirt, belt, tall standing collar and peaked lapels generated by project code; the T-shirt is hidden where the pinned coat covers it), default underwear generated by project code (male: briefs; female: panties + bra; worn by default, swapped with the sex switch, can be recoloured or taken off; not drawn where other garments cover it), each an on-demand `output/clothing_<id>.glb` + `output/clothing.json` (slots underwear/bra/top/bottom/shoes/outerwear, layers, occupies/conflicts, body zones, primary + secondary colour). Fitted to every body morph, skinned to the same 53 bones; the covered skin is hidden per zone. Cloth data (pin mask, `ccCloth` extras, `body_colliders.json`, [docs/CLOTH_SPEC.md](docs/CLOTH_SPEC.md)). |
-| Cloth simulation | **Done** - XPBD solver in `web/cloth/` for every garment with cloth data (coat, skirt): fixed 60 Hz, Web Worker with sync fallback, body capsules that follow sliders + animation, floor, wind; "Cloth physics" toggle + wind slider; the cloth also collides with the garments worn under it, including the shoes (not the skin-tight underwear). Visible penetrations remain (socks/shoes, skirt, coat in run with the worker; `tools/cloth_integrity.mjs` baseline in docs/STATUS.md). Numbers and design: [docs/CLOTH_RUNTIME.md](docs/CLOTH_RUNTIME.md). |
-| Combined macro interactions (e.g. gender x weight) | **Partly** - the 32 largest pairs have corrective morphs; other pairs (and 3-way combinations) are still linear. |
-| Export to engines | **Done** - "Export" section: glTF 2.0 `.glb` of the configured character (baked shape or all morphs, rest or current pose, optional all clips fitted to the body, tints baked, cloth / jiggle data and credits in extras) + settings JSON save/load and `?character=` share links. Checked with glTF-Validator (0 errors), three.js re-import and Blender 5.2 (≤ 0.001 mm). Unity/Godot/Unreal not verified. See [docs/EXPORT.md](docs/EXPORT.md). |
+## Architecture
 
-Details and the running TODO list: [docs/STATUS.md](docs/STATUS.md).
+- `app/src/main/java/com/example/core/character/` — `CatalogModels`, `BodyMorphs`, `ClothingRules`, `GarmentStyler`, `HairStyler`, `HairCardBuilder`, `HairMaterials`
+- `app/src/main/java/com/example/core/animation/` — `Rig`, `Clips`, `Animator`, `Canonical`, `IdleVary`, `QMath`
+- `app/src/main/java/com/example/core/simulation/` — `ClothRuntime`, `ClothSolver`, `ClothColliders`, `BreastPhysics`, `EyeLife`, `HairSpringPhysics`
+- `app/src/main/java/com/example/core/gltf/` — `GlbLoader`, `GlbExporter`, `GlbPack`, `SettingsCodec`
+- `app/src/main/java/com/example/render/` — `CharacterScene`, `CharacterGlRenderer`, `Shaders` (OpenGL ES 3.0 dual-lobe PBR + chromatic SSS skin & scalp fade blend, Kajiya-Kay anisotropic hair shader, dermal micro-relief & cavity AO, 3-point studio softbox IBL, garment patterns)
+- `app/src/main/java/com/example/ui/` — `CharacterViewModel`, `StudioControlsPanel`, `HairStudioSection`, `ClothesTabContent`, `StudioStylistSheet`, Material 3 theme & localization (`EN` / `DA`)
+- `app/src/main/assets/` — Bundled CC0 GLB base mesh, animations, clothing, hair, collider, and catalog JSON files
 
-## Layout
+## Build & Test
 
-| Path | Contents |
-|---|---|
-| `blender/` | bpy build scripts (`build_base.py`, `bake_clips.py`; helpers in `blender/tools/`) |
-| `output/` | built assets: `base_body.glb` (body + face parts), `base_body.joints.json`, `hair_<id>.glb` + `hair.json`, `clothing_<id>.glb` + `clothing.json`, `body_colliders.json`, `base_body_anim.glb` (base + baked clips), `animations/*.json` |
-| `web/` | Three.js viewer + slider UI; `character.js` is the engine-agnostic slider -> morph/skeleton mapping; `humanoid.js` + `animation/` = canonical skeleton, clips, animator |
-| `tools/` | node scripts: `sample_clips.mjs` (clips -> JSON), `check_anim_glb.mjs` (validates the baked GLB), `glb.mjs` (GLB reader for tests/tools), `cloth_check.mjs` (garment penetration / holes / stretch report), `make_colliders.mjs` (writes `output/body_colliders.json`), `cloth_sim.mjs` (headless cloth run: stretch / penetration / hem numbers per body), `cloth_integrity.mjs` (visible layer penetrations per outfit x body x clip; exit 1 above thresholds), `check_garment.mjs` (one garment against every clothing rule: `node tools/check_garment.mjs <id|path.glb> [--bodies all]`, see `docs/CLOTHING_GUIDE.md`) |
-| `tests/` | `node --test` tests (`assets.test.mjs` checks the built face/hair assets in `output/`, `clothing.test.mjs` the garments, `cloth.test.mjs` the cloth simulation, `integrity.test.mjs` visible cloth penetrations (its `KNOWN_FAILING` list holds 2 cases on the old body that still fail) and socks inside the shoe on every body, `breast.test.mjs` sex switch, breast morphs and physics, `check_garment.test.mjs` every catalog garment through `tools/check_garment.mjs`) |
-| `docs/` | `BLENDER_WORKFLOW.md` (how the build works, gotchas), `STATUS.md`, `ANIMATION_PLAN.md` (pose convention, contracts), `CLOTHING_GUIDE.md` (how to make a new garment: routes, rules, checklist), `CLOTH_SPEC.md` (cloth data), `CLOTH_RUNTIME.md` (cloth solver), `BREAST_PHYSICS.md` (sex, chest sliders, breast physics), `EXPORT.md` (glTF export: options, file structure, extras, engine import notes, bone table) |
-| `build/` | generated, git-ignored: staging site `build/site/`, MakeHuman asset pack `build/mh_assets/`, prepared textures `build/textures/`, `.blend` snapshot `build/blend/` |
-
-## Build the assets
-
-Requires Blender 5.2 (a portable install is fine; `<blender>` below is the path to its `blender.exe`, `<scratch>` a
-work folder outside the repo) with the MPFB 2 extension installed
-(see [docs/BLENDER_WORKFLOW.md](docs/BLENDER_WORKFLOW.md) for the install workaround).
-
-```powershell
-python blender\tools\fetch_mh_assets.py      # once: MakeHuman CC0 system asset pack (280 MB download) -> build\mh_assets
-<blender> -b --python blender\build_base.py -- output\base_body.glb
-python blender\tools\check_glb.py            # must end with CHECK OK
-node tools\make_colliders.mjs               # output\body_colliders.json (cloth colliders)
-node tools\cloth_check.mjs                  # optional: garment penetration report
-node tools\cloth_sim.mjs trenchcoat skirt   # optional: cloth simulation numbers (8 bodies, 10 s)
-node tools\cloth_integrity.mjs              # optional: visible cloth penetrations (8 outfits x 9 bodies, over the default underwear, ~12 min)
+```bash
+gradle assembleDebug
+gradle :app:testDebugUnitTest
 ```
-
-Writes `output/base_body.glb`, `output/base_body.joints.json`, `output/hair_<id>.glb` + `output/hair.json`,
-`output/clothing_<id>.glb` + `output/clothing.json` (and a .blend snapshot in `build/blend/`). `--no-assets` builds
-the old bare body with a flat material; `--no-clothing` skips the garments.
-Blender output is noisy; look for the `BUILD ...` lines.
-
-Size (2026-10-01): `base_body.glb` 7.23 MB (incl. the `_CCZONE` body-zone attribute) (92 morph targets, deltas quantised with `KHR_mesh_quantization`),
-hair 1.0-2.1 MB per style, `base_body_anim.glb` 8.21 MB. The viewer loads the base + the default hair = ~8.3 MB;
-other styles are fetched only when picked, which is why hair is not inside the base GLB. Garments: T-shirt
-0.39 MB, jeans 0.42 MB, skirt 0.20 MB, shoes 0.85 MB, trench coat 1.01 MB, shorts 0.24 MB, long-sleeve shirt 0.61 MB,
-hoodie 0.68 MB, dress 0.74 MB, jacket 0.86 MB, boots 0.70 MB, briefs 0.23 MB, panties 0.18 MB, bra 0.29 MB, each loaded when first worn (the default underwear right after the base).
-
-## Colour tints
-
-Tintable materials (Skin, Iris, Eyebrow, Eyelash, Hair_*) carry glTF material extras
-`{"tint": {"gain": g, "default": "#rrggbb"}}` (three.js: `material.userData.tint`). Their textures are
-normalised at build time to a neutral grey with linear mean `1/g` (skin per channel, the others by luminance),
-so `baseColor = tint (linear) * g` renders on average exactly the picked colour while the texture keeps
-its detail (pores, lips, strands, iris fibres). The GLB's own baseColorFactor is the default tint (clamped to 1).
-Engines without this: set `baseColor = tint * gain` yourself (`applyTint` in `web/character.js`).
-
-The viewer's skin shader (`web/materials.js`: wrap-lighting SSS, back-light transmission through ears/nose,
-pore micro-normals, male areola tone-down) does not change this contract: it only redistributes the lit colour
-or blends toward `color / gain` (the picked tint), so any skin colour keeps working. Engines that ignore it just
-get the plain PBR look.
-
-## Run locally
-
-```powershell
-New-Item -ItemType Directory -Force build\site | Out-Null
-Copy-Item web\* build\site -Recurse -Force; Copy-Item output\*.glb, output\*.json build\site -Force
-python -m http.server -d build\site 8000    # open http://localhost:8000/
-```
-
-(`.\deploy.ps1 -StageOnly` does the same staging.) The page needs HTTP (not `file://`) because it loads the
-GLB and ES modules. For scripted tests it exposes `window.__ready` and `window.__set(id, value)` (ids: the
-sliders, `skin`, `eyeColor`, `hairColor`, `browColor`, and `hair` = style id or `none`, which returns a
-promise; clothing: `outfit` = ids array/comma string/null, `wear` = id, `takeOff` = slot, `clothColor` =
-`{id, primary, secondary}`, `underwear` = true/false: default underwear on/off), `window.__hairState()`, `window.__clothingState()`, `window.__cloth()` (cloth stats; `.reset()`, `.manual(bool)`, `.advance(s)`), `window.__camTo(pos, target)`, `window.__view(name)`, `window.__anim` / `window.__animProbe()`, and the URL
-params `?anim=walk&animT=0.3&animSpeed=1.5` (animT = seek + pause; any clip name, e.g. `jump`), `?idleVary=0|1` (`?idleSeed=n`), `?hair=long01|none`, `?outfit=tshirt,jeans,shoes,trenchcoat` (the sex's default underwear is added unless the list holds underwear; `?outfit=none` or `?outfit=` = naked), `?underwear=0`, `?cloth=0|1`, `?wind=0..1`, `?clothWorker=0`,
-`?view=front|side|back|face|eyes|mouth|face34|faceSide|headBack|shoulderBack`, `?lang=en`, `?sex=male|female`, `?breast=0|1` (breast physics),
-`?blink=0|1`, `?look=off|camera|mouse`, `?hairCollide=0|1` (with `?shot` blink/look default to off so screenshots
-are deterministic). Sex: `__set('sex', 'male'|'female'|1|0)` (`__values().sex`); breast sliders `breastSize`, `breastFirmness`, `breastHeight`, `breastSpacing`, `breastProjection`, toggle `breastPhysics`; `window.__breast()` (+ `.reset()`) gives the physics state. More hooks: `window.__values()`, `window.__eyes` (`state()`, `weights()`, `blinkNow()`,
-`gaze(yawDeg, pitchDeg)`, `hold(weights)`), `window.__hairUniforms`. Export (docs/EXPORT.md): `await window.__export(options)` -> GLB
-`ArrayBuffer`, `window.__exportSettings()`, `await window.__loadSettings(settings)`, `window.__shareLink()`, `window.__exportStats()`, URL param
-`?character=<base64url JSON | JSON | url.json>`.
-
-## Tests and baking the animations
-
-```powershell
-npm test                                    # = node --test "tests/*.test.mjs" (Node >= 22; package.json). One three.js test is skipped unless THREE_DIR points at a three package
-node tools/sample_clips.mjs                 # clips -> output/animations/*.json (60 fps default)
-# fresh .blend of the base body into a scratch folder (never into output/), then bake:
-<blender> -b --python blender\build_base.py -- <scratch>\base_body.glb --blend <scratch>\base_body.blend
-<blender> -b --python blender\bake_clips.py -- --blend <scratch>\base_body.blend
-node tools/check_anim_glb.mjs               # must end with CHECK OK
-```
-
-Re-run `sample_clips.mjs` + bake whenever `web/animation/clips.js` changes. Clip list, numbers, the one-shot /
-idle-variation rules and how to add a clip: [docs/ANIMATION_CLIPS.md](docs/ANIMATION_CLIPS.md).
 
 ## License
 
-Short version (full table in [LICENSE-NOTES.md](LICENSE-NOTES.md)):
-
-The code in this repository is licensed under **GPL-3.0-or-later** ([LICENSE](LICENSE)), Copyright (C) 2026
-Kasper Olesen. It was MIT until 2026-10-03; earlier commits and copies received under MIT stay MIT for those who
-received them (details in [LICENSE-NOTES.md](LICENSE-NOTES.md)). Generated files under `output/` are CC0-1.0 as
-listed below. Using the plugin in a game:
-[LICENSE-NOTES.md, "Using the plugin in a game"](LICENSE-NOTES.md#using-the-plugin-in-a-game-gpl-30-or-later)
-(not legal advice).
-
-- **MPFB 2** is GPL-3.0-or-later code (compatible with ours). It runs inside Blender at build time only and is not
-  part of the plugin/runtime or the output.
-- **MakeHuman base mesh, targets, rig and weights** and the shipped **skin texture, eyes, eyebrows,
-  eyelashes, teeth, tongue and 8 hair styles** (MakeHuman CC0 system pack, verified per asset by the build)
-  are **CC0**, so the exported `output/*.glb` / `*.json` are free to use, including commercially, with no
-  attribution required.
-- **three.js** is MIT (a third-party library, GPL-compatible; its notice is kept).
-- **Clothing**: T-shirt, jeans, skirt, shoes are CC0 MakeHuman system assets (checked by the build); the trench
-  coat is the CC0 `male_casualsuit05` jacket plus a project-generated long skirt, belt, standing collar and
-  lapels (see LICENSE-NOTES.md).
-- Future assets: check each one's license (prefer CC0) and list it in LICENSE-NOTES.md.
-- Files our pipeline generates from CC0 sources and our own data are CC0-1.0; a file derived from a CC-BY asset
-  would keep the attribution requirement (none today).
+Code in this repository is licensed under **GPL-3.0-or-later** (see `LICENSE` and `LICENSE-NOTES.md`). Bundled MakeHuman character, face, hair, and clothing base assets under `app/src/main/assets/` are CC0-1.0 as documented in `LICENSE-NOTES.md` and `asset_licenses.json`.

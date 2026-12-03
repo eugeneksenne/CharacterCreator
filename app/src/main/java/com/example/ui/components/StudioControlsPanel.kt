@@ -63,14 +63,26 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import com.example.core.animation.Animator
 import com.example.core.animation.Clips
 import com.example.core.character.CharacterModel
-import com.example.core.character.SliderDef
+import com.example.core.character.HairStyleSpec
 import com.example.core.gltf.ExportOptions
 import com.example.ui.CharacterUiState
+import com.example.ui.CuratedLook
 import com.example.ui.Strings
 import com.example.ui.StudioTab
+import com.example.ui.WardrobeCategory
+import com.example.ui.theme.LuxuryColors
 import com.example.ui.theme.MonoFont
 import java.util.Locale
 
@@ -85,21 +97,26 @@ private data class ActiveColorEdit(
 fun StudioControlsPanel(
     uiState: CharacterUiState,
     onSelectTab: (StudioTab) -> Unit,
+    onSelectCategory: (WardrobeCategory) -> Unit,
+    onSelectCutFilter: (String) -> Unit,
+    onFocusGarment: (String) -> Unit,
+    onApplyCuratedLook: (CuratedLook) -> Unit,
+    onOpenStylistSheet: () -> Unit,
     onSelectCameraPreset: (String) -> Unit,
     onSetSex: (String) -> Unit,
     onSetSlider: (String, Float) -> Unit,
     onSetColor: (String, String) -> Unit,
     onSetHair: (String?) -> Unit,
+    onSelectHairFilter: (String) -> Unit,
+    onSetHairStyle: (String, HairStyleSpec) -> Unit,
+    onResetHairStyle: (String) -> Unit,
     onSetHairCollide: (Boolean) -> Unit,
     onSetBlink: (Boolean) -> Unit,
     onSetLookMode: (String) -> Unit,
     onSetBreastPhysics: (Boolean) -> Unit,
     onWearItem: (String) -> Unit,
-    onTakeOffSlot: (String) -> Unit,
-    onSetUnderwear: (Boolean) -> Unit,
+    onRemoveItem: (String) -> Unit,
     onSetClothColor: (String, String?, String?) -> Unit,
-    onSetClothEnabled: (Boolean) -> Unit,
-    onSetWindStrength: (Float) -> Unit,
     onPlayClip: (String?) -> Unit,
     onTogglePause: () -> Unit,
     onJump: () -> Unit,
@@ -126,24 +143,69 @@ fun StudioControlsPanel(
     }
 
     Surface(
-        color = MaterialTheme.colorScheme.surface,
+        color = LuxuryColors.Obsidian,
         modifier = modifier
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            PrimaryScrollableTabRow(
-                selectedTabIndex = uiState.activeTab.ordinal,
-                edgePadding = 8.dp,
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+            // Subtle hairline divider between 3D stage and luxury control dock
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(LuxuryColors.HairlineBorder)
+            )
+
+            // Luxury pill tab bar
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 StudioTab.entries.forEach { tab ->
                     val (labelKey, icon) = tabMeta(tab)
-                    Tab(
-                        selected = uiState.activeTab == tab,
-                        onClick = { onSelectTab(tab) },
-                        icon = { Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                        text = { Text(Strings.t(lang, labelKey), maxLines = 1) },
-                        modifier = Modifier.testTag("tab_${tab.name.lowercase()}")
-                    )
+                    val selected = uiState.activeTab == tab
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 40.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .then(
+                                if (selected) {
+                                    Modifier.background(
+                                        Brush.horizontalGradient(
+                                            listOf(LuxuryColors.VioletStart, LuxuryColors.VioletEnd)
+                                        )
+                                    )
+                                } else {
+                                    Modifier.background(LuxuryColors.CardBg)
+                                }
+                            )
+                            .border(
+                                1.dp,
+                                if (selected) LuxuryColors.VioletBright else LuxuryColors.HairlineBorder,
+                                RoundedCornerShape(999.dp)
+                            )
+                            .clickable { onSelectTab(tab) }
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .testTag("tab_${tab.name.lowercase()}")
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = Strings.t(lang, labelKey),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
 
@@ -151,7 +213,8 @@ fun StudioControlsPanel(
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
-                    .padding(14.dp),
+                    .padding(horizontal = 14.dp)
+                    .padding(bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 when (uiState.activeTab) {
@@ -175,6 +238,9 @@ fun StudioControlsPanel(
                         },
                         onSetColor = onSetColor,
                         onSetHair = onSetHair,
+                        onSelectHairFilter = onSelectHairFilter,
+                        onSetHairStyle = onSetHairStyle,
+                        onResetHairStyle = onResetHairStyle,
                         onSetHairCollide = onSetHairCollide,
                         onSetBlink = onSetBlink,
                         onSetLookMode = onSetLookMode
@@ -182,12 +248,14 @@ fun StudioControlsPanel(
 
                     StudioTab.CLOTHES -> ClothesTabContent(
                         uiState = uiState,
+                        onSelectCategory = onSelectCategory,
+                        onSelectCutFilter = onSelectCutFilter,
+                        onFocusGarment = onFocusGarment,
+                        onApplyCuratedLook = onApplyCuratedLook,
                         onWearItem = onWearItem,
-                        onTakeOffSlot = onTakeOffSlot,
-                        onSetUnderwear = onSetUnderwear,
+                        onRemoveItem = onRemoveItem,
                         onSetClothColor = onSetClothColor,
-                        onSetClothEnabled = onSetClothEnabled,
-                        onSetWindStrength = onSetWindStrength,
+                        onOpenStylistSheet = onOpenStylistSheet,
                         onOpenColorPicker = { title, hex, onApply ->
                             activeColorEdit = ActiveColorEdit(title, hex, onApply)
                         }
@@ -237,14 +305,15 @@ private fun BodyTabContent(
     val lang = uiState.lang
 
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = MaterialTheme.shapes.medium
+        color = LuxuryColors.CardBg,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.border(1.dp, LuxuryColors.HairlineBorder, MaterialTheme.shapes.medium)
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(Strings.t(lang, "sex"), style = MaterialTheme.typography.titleSmall)
+            Text(Strings.t(lang, "sex"), style = MaterialTheme.typography.titleSmall, color = Color.White)
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                 val options = listOf("male" to "sexMale", "female" to "sexFemale")
                 options.forEachIndexed { idx, (sexKey, strKey) ->
@@ -252,6 +321,12 @@ private fun BodyTabContent(
                         selected = uiState.sex == sexKey,
                         onClick = { onSetSex(sexKey) },
                         shape = SegmentedButtonDefaults.itemShape(idx, options.size),
+                        colors = SegmentedButtonDefaults.colors(
+                            activeContainerColor = LuxuryColors.VioletStart,
+                            activeContentColor = Color.White,
+                            inactiveContainerColor = LuxuryColors.CardElevated,
+                            inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        ),
                         modifier = Modifier.testTag("sex_$sexKey")
                     ) {
                         Text(Strings.t(lang, strKey))
@@ -262,8 +337,9 @@ private fun BodyTabContent(
     }
 
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = MaterialTheme.shapes.medium
+        color = LuxuryColors.CardBg,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.border(1.dp, LuxuryColors.HairlineBorder, MaterialTheme.shapes.medium)
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
@@ -282,8 +358,9 @@ private fun BodyTabContent(
 
     AnimatedVisibility(visible = uiState.sex == "female") {
         Surface(
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            shape = MaterialTheme.shapes.medium
+            color = LuxuryColors.CardBg,
+            shape = MaterialTheme.shapes.medium,
+            modifier = Modifier.border(1.dp, LuxuryColors.HairlineBorder, MaterialTheme.shapes.medium)
         ) {
             Column(
                 modifier = Modifier.padding(12.dp),
@@ -329,8 +406,9 @@ private fun FaceTabContent(
     }
 
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = MaterialTheme.shapes.medium
+        color = LuxuryColors.CardBg,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.border(1.dp, LuxuryColors.HairlineBorder, MaterialTheme.shapes.medium)
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
@@ -355,6 +433,9 @@ private fun LookTabContent(
     onOpenColorPicker: (String, String, (String) -> Unit) -> Unit,
     onSetColor: (String, String) -> Unit,
     onSetHair: (String?) -> Unit,
+    onSelectHairFilter: (String) -> Unit,
+    onSetHairStyle: (String, HairStyleSpec) -> Unit,
+    onResetHairStyle: (String) -> Unit,
     onSetHairCollide: (Boolean) -> Unit,
     onSetBlink: (Boolean) -> Unit,
     onSetLookMode: (String) -> Unit
@@ -362,8 +443,9 @@ private fun LookTabContent(
     val lang = uiState.lang
 
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = MaterialTheme.shapes.medium
+        color = LuxuryColors.CardBg,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.border(1.dp, LuxuryColors.HairlineBorder, MaterialTheme.shapes.medium)
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
@@ -409,59 +491,21 @@ private fun LookTabContent(
     }
 
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = MaterialTheme.shapes.medium
+        color = LuxuryColors.CardBg,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.border(1.dp, LuxuryColors.HairlineBorder, MaterialTheme.shapes.medium)
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            var expanded by remember { mutableStateOf(false) }
-            val currentHairLabel = if (uiState.currentHairId == null) {
-                Strings.t(lang, "hairNone")
-            } else {
-                val style = uiState.hairStyles.firstOrNull { it.id == uiState.currentHairId }
-                style?.label?.get(lang) ?: style?.label?.get("en") ?: uiState.currentHairId
-            }
-
-            ExposedDropdownMenuBox(
-                expanded = expanded,
-                onExpandedChange = { expanded = !expanded }
-            ) {
-                OutlinedTextField(
-                    value = currentHairLabel,
-                    onValueChange = {},
-                    readOnly = true,
-                    label = { Text(Strings.t(lang, "hair")) },
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-                    modifier = Modifier
-                        .menuAnchor(MenuAnchorType.PrimaryNotEditable)
-                        .fillMaxWidth()
-                        .testTag("hair_selector")
-                )
-                ExposedDropdownMenu(
-                    expanded = expanded,
-                    onDismissRequest = { expanded = false }
-                ) {
-                    DropdownMenuItem(
-                        text = { Text(Strings.t(lang, "hairNone")) },
-                        onClick = {
-                            expanded = false
-                            onSetHair(null)
-                        }
-                    )
-                    for (style in uiState.hairStyles) {
-                        val lbl = style.label[lang] ?: style.label["en"] ?: style.id
-                        DropdownMenuItem(
-                            text = { Text(lbl) },
-                            onClick = {
-                                expanded = false
-                                onSetHair(style.id)
-                            }
-                        )
-                    }
-                }
-            }
+            HairStudioSection(
+                uiState = uiState,
+                onSelectHairFilter = onSelectHairFilter,
+                onSetHair = onSetHair,
+                onSetHairStyle = onSetHairStyle,
+                onResetHairStyle = onResetHairStyle
+            )
 
             SwitchOptionRow(
                 label = Strings.t(lang, "hairCollide"),
@@ -477,7 +521,7 @@ private fun LookTabContent(
                 onCheckedChange = onSetBlink
             )
 
-            Text(Strings.t(lang, "look"), style = MaterialTheme.typography.titleSmall)
+            Text(Strings.t(lang, "look"), style = MaterialTheme.typography.titleSmall, color = Color.White)
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                 val modes = listOf("off" to "lookOff", "camera" to "lookCamera", "touch" to "lookTouch")
                 modes.forEachIndexed { idx, (mode, key) ->
@@ -485,6 +529,12 @@ private fun LookTabContent(
                         selected = uiState.lookMode == mode,
                         onClick = { onSetLookMode(mode) },
                         shape = SegmentedButtonDefaults.itemShape(idx, modes.size),
+                        colors = SegmentedButtonDefaults.colors(
+                            activeContainerColor = LuxuryColors.VioletStart,
+                            activeContentColor = Color.White,
+                            inactiveContainerColor = LuxuryColors.CardElevated,
+                            inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        ),
                         modifier = Modifier.testTag("look_$mode")
                     ) {
                         Text(
@@ -493,171 +543,6 @@ private fun LookTabContent(
                             overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.labelMedium
                         )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun ClothesTabContent(
-    uiState: CharacterUiState,
-    onWearItem: (String) -> Unit,
-    onTakeOffSlot: (String) -> Unit,
-    onSetUnderwear: (Boolean) -> Unit,
-    onSetClothColor: (String, String?, String?) -> Unit,
-    onSetClothEnabled: (Boolean) -> Unit,
-    onSetWindStrength: (Float) -> Unit,
-    onOpenColorPicker: (String, String, (String) -> Unit) -> Unit
-) {
-    val lang = uiState.lang
-    val catalog = uiState.clothingCatalog
-
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = MaterialTheme.shapes.medium
-    ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            SwitchOptionRow(
-                label = Strings.t(lang, "underwearToggle"),
-                checked = uiState.underwearEnabled,
-                tag = "switch_underwear",
-                onCheckedChange = onSetUnderwear
-            )
-            SwitchOptionRow(
-                label = Strings.t(lang, "cloth"),
-                checked = uiState.clothEnabled,
-                tag = "switch_cloth_physics",
-                onCheckedChange = onSetClothEnabled
-            )
-            MorphSliderRow(
-                label = Strings.t(lang, "wind"),
-                value = uiState.windStrength,
-                valueRange = 0f..1f,
-                tag = "slider_wind",
-                format = { String.format(Locale.US, "%.2f", it) },
-                onValueChange = onSetWindStrength
-            )
-        }
-    }
-
-    if (uiState.clothStats.isNotEmpty()) {
-        Surface(
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            shape = MaterialTheme.shapes.small
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                for (st in uiState.clothStats) {
-                    val pen = st.penetrationMm?.let { String.format(Locale.US, " · pen %.1fmm", it) } ?: ""
-                    Text(
-                        text = "${st.id}: ${st.freeParticles}/${st.particles}p · ${st.steps} steps$pen",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
-    }
-
-    if (catalog != null) {
-        val bySlot = remember(catalog) { catalog.items.groupBy { it.slot } }
-        val wornSet = uiState.wornOutfit.toSet()
-
-        for (slot in catalog.slots) {
-            val allInSlot = bySlot[slot].orEmpty()
-            val wornItem = allInSlot.firstOrNull { it.id in wornSet }
-            val anyForSex = allInSlot.any { it.sex == null || it.sex == uiState.sex }
-            if (!anyForSex && wornItem == null) continue
-
-            val slotTitle = catalog.slotLabels[slot]?.get(lang)
-                ?: catalog.slotLabels[slot]?.get("en")
-                ?: slot.replaceFirstChar { it.uppercase() }
-            val visibleItems = allInSlot.filter { it.sex == null || it.sex == uiState.sex || it.id == wornItem?.id }
-
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                shape = MaterialTheme.shapes.medium
-            ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    var expanded by remember(slot) { mutableStateOf(false) }
-                    val selectedLabel = wornItem?.let { it.label[lang] ?: it.label["en"] ?: it.id }
-                        ?: Strings.t(lang, "clothNone")
-
-                    ExposedDropdownMenuBox(
-                        expanded = expanded,
-                        onExpandedChange = { expanded = !expanded }
-                    ) {
-                        OutlinedTextField(
-                            value = selectedLabel,
-                            onValueChange = {},
-                            readOnly = true,
-                            label = { Text(slotTitle) },
-                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-                            modifier = Modifier
-                                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
-                                .fillMaxWidth()
-                                .testTag("slot_${slot}_selector")
-                        )
-                        ExposedDropdownMenu(
-                            expanded = expanded,
-                            onDismissRequest = { expanded = false }
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text(Strings.t(lang, "clothNone")) },
-                                onClick = {
-                                    expanded = false
-                                    onTakeOffSlot(slot)
-                                }
-                            )
-                            for (item in visibleItems) {
-                                val lbl = item.label[lang] ?: item.label["en"] ?: item.id
-                                DropdownMenuItem(
-                                    text = { Text(lbl) },
-                                    onClick = {
-                                        expanded = false
-                                        onWearItem(item.id)
-                                    }
-                                )
-                            }
-                        }
-                    }
-
-                    if (wornItem != null) {
-                        val c = uiState.clothColors[wornItem.id] ?: wornItem.colors
-                        ColorSwatchRow(
-                            label = Strings.t(lang, "clothPrimary"),
-                            hex = c.primary,
-                            tag = "cloth_primary_${wornItem.id}"
-                        ) {
-                            onOpenColorPicker("$slotTitle · ${Strings.t(lang, "clothPrimary")}", c.primary) { hex ->
-                                onSetClothColor(wornItem.id, hex, null)
-                            }
-                        }
-                        if (wornItem.colors.secondary != null) {
-                            val sec = c.secondary ?: wornItem.colors.secondary
-                            ColorSwatchRow(
-                                label = Strings.t(lang, "clothSecondary"),
-                                hex = sec,
-                                tag = "cloth_secondary_${wornItem.id}"
-                            ) {
-                                onOpenColorPicker("$slotTitle · ${Strings.t(lang, "clothSecondary")}", sec) { hex ->
-                                    onSetClothColor(wornItem.id, null, hex)
-                                }
-                            }
-                        }
                     }
                 }
             }
@@ -678,8 +563,9 @@ private fun MotionTabContent(
     val lang = uiState.lang
 
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = MaterialTheme.shapes.medium
+        color = LuxuryColors.CardBg,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.border(1.dp, LuxuryColors.HairlineBorder, MaterialTheme.shapes.medium)
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
@@ -791,6 +677,11 @@ private fun MorphSliderRow(
             value = value.coerceIn(valueRange.start, valueRange.endInclusive),
             onValueChange = onValueChange,
             valueRange = valueRange,
+            colors = SliderDefaults.colors(
+                thumbColor = Color.White,
+                activeTrackColor = LuxuryColors.VioletStart,
+                inactiveTrackColor = LuxuryColors.HairlineBorder
+            ),
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag(tag)
@@ -823,6 +714,10 @@ private fun SwitchOptionRow(
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = LuxuryColors.VioletStart
+            ),
             modifier = Modifier.testTag(tag)
         )
     }

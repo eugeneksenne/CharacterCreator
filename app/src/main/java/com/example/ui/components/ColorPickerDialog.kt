@@ -85,6 +85,8 @@ fun ColorPickerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = com.example.ui.theme.LuxuryColors.CardBg,
+        titleContentColor = Color.White,
         title = { Text(title, style = MaterialTheme.typography.titleMedium) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -178,7 +180,7 @@ fun ColorPickerDialog(
                 onClick = onDismiss,
                 modifier = Modifier.testTag("color_picker_done")
             ) {
-                Text("OK")
+                Text("OK", color = com.example.ui.theme.LuxuryColors.VioletBright)
             }
         }
     )

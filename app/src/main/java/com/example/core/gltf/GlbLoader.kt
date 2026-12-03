@@ -62,7 +62,8 @@ data class GlbPrimitiveData(
     val clothPin: FloatArray?,
     val morphPos: List<FloatArray>,
     val morphNrm: List<FloatArray?>,
-    val targetNames: List<String>
+    val targetNames: List<String>,
+    val vertexColors: FloatArray? = null
 )
 
 data class GlbMeshData(
@@ -251,6 +252,20 @@ object GlbLoader {
                 val clothPin = attrs["_CLOTH_PIN"]?.jsonPrimitive?.intOrNull?.let {
                     readFloatAccessor(accessors, bufferViews, binBuf, it)
                 }
+                val vertexColors = attrs["COLOR_0"]?.jsonPrimitive?.intOrNull?.let { accIdx ->
+                    val raw = readFloatAccessor(accessors, bufferViews, binBuf, accIdx)
+                    val accType = accessors[accIdx].jsonObject["type"]?.jsonPrimitive?.content ?: "VEC4"
+                    if (accType == "VEC3") {
+                        FloatArray(vCount * 4).also { out ->
+                            for (v in 0 until vCount) {
+                                out[v * 4] = raw.getOrElse(v * 3) { 1f }
+                                out[v * 4 + 1] = raw.getOrElse(v * 3 + 1) { 1f }
+                                out[v * 4 + 2] = raw.getOrElse(v * 3 + 2) { 1f }
+                                out[v * 4 + 3] = 1f
+                            }
+                        }
+                    } else raw
+                }
                 val indices = p["indices"]?.jsonPrimitive?.intOrNull?.let {
                     readIntAccessor(accessors, bufferViews, binBuf, it)
                 } ?: IntArray(vCount) { it }
@@ -289,7 +304,8 @@ object GlbLoader {
                     clothPin = clothPin,
                     morphPos = morphPos,
                     morphNrm = morphNrm,
-                    targetNames = resolvedNames
+                    targetNames = resolvedNames,
+                    vertexColors = vertexColors
                 )
             }
             val finalNames = prims.firstOrNull()?.targetNames ?: meshTargetNames

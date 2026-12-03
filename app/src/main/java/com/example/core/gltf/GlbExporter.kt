@@ -208,6 +208,7 @@ object GlbExporter {
         val ccZone: FloatArray?,
         val clothPin: FloatArray?,
         val color0: FloatArray?,
+        val color0Comps: Int,
         val targets: List<PrepMorph>
     )
 
@@ -275,9 +276,13 @@ object GlbExporter {
         var ccZone = if (g.ccZone != null && !o.removeHiddenSkin) FloatArray(n) { g.ccZone[it].toFloat() } else null
         val hasPin = g.clothPin != null && part.kind == "clothing" && part.clothConfig != null
         var clothPin = if (hasPin) g.clothPin!!.copyOf() else null
-        var color0 = if (hasPin && o.pinAsColor) {
+        var color0Comps = 3
+        var color0: FloatArray? = if (hasPin && o.pinAsColor) {
             val cp = g.clothPin!!
             FloatArray(n * 3) { k -> cp[k / 3] }
+        } else if (g.vertexColors != null && g.vertexColors.size >= n * 4) {
+            color0Comps = 4
+            g.vertexColors.copyOf(n * 4)
         } else null
 
         val used = IntArray(n) { -1 }
@@ -318,7 +323,7 @@ object GlbExporter {
             weights = weights?.let { pickFloat(it, 4) }
             ccZone = ccZone?.let { pickFloat(it, 1) }
             clothPin = clothPin?.let { pickFloat(it, 1) }
-            color0 = color0?.let { pickFloat(it, 3) }
+            color0 = color0?.let { pickFloat(it, color0Comps) }
             finalTargets = targets.map { tg ->
                 PrepMorph(tg.name, tg.w, pickFloat(tg.pos, 3), tg.nrm?.let { pickFloat(it, 3) })
             }
@@ -339,6 +344,7 @@ object GlbExporter {
             ccZone = ccZone,
             clothPin = clothPin,
             color0 = color0,
+            color0Comps = color0Comps,
             targets = finalTargets
         )
     }
@@ -432,7 +438,7 @@ object GlbExporter {
 
         // Lookup canonical rest rotation for each bone when exporting rest pose
         val restRotByBone = HashMap<com.example.core.animation.RigNode, FloatArray>()
-        if (restQMap != null && input.humanoid != null) {
+        if (restQMap != null) {
             for ((j, node) in input.humanoid.bones) {
                 restQMap[j]?.let { restRotByBone[node] = it }
             }
@@ -652,7 +658,10 @@ object GlbExporter {
                 val wgtAcc = pr.weights?.let { bin.addFloatAccessor(it, "VEC4", 4, target = 34962) }
                 val zoneAcc = pr.ccZone?.let { bin.addFloatAccessor(it, "SCALAR", 1, target = 34962) }
                 val pinAcc = pr.clothPin?.let { bin.addFloatAccessor(it, "SCALAR", 1, target = 34962) }
-                val colAcc = pr.color0?.let { bin.addFloatAccessor(it, "VEC3", 3, target = 34962) }
+                val colAcc = pr.color0?.let {
+                    val cType = if (pr.color0Comps == 4) "VEC4" else "VEC3"
+                    bin.addFloatAccessor(it, cType, pr.color0Comps, target = 34962)
+                }
 
                 val targetsJson = if (targetNames.isNotEmpty()) {
                     val byName = pr.targets.associateBy { it.name }
