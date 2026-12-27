@@ -8,8 +8,13 @@ import com.example.core.animation.HumanoidBinder
 import com.example.core.animation.IdleVariation
 import com.example.core.animation.RigNode
 import com.example.core.animation.SkeletonInstance
+import com.example.core.character.AccessoryBuilder
+import com.example.core.character.AccessorySelection
+import com.example.core.character.AccessorySlot
 import com.example.core.character.AssetLicenseEntry
 import com.example.core.character.BodyCollidersJson
+import com.example.core.character.BodyFitDeformer
+import com.example.core.character.BodySurfaceIndex
 import com.example.core.character.CharacterModel
 import com.example.core.character.ClothConfig
 import com.example.core.character.ClothingCatalog
@@ -24,6 +29,10 @@ import com.example.core.character.HairStyleSpec
 import com.example.core.character.HairStyler
 import com.example.core.character.StyledHairResult
 import com.example.core.character.StyledPrimitiveResult
+import com.example.core.character.TattooCatalog
+import com.example.core.character.TattooSelection
+import com.example.core.character.TattooShaderState
+import com.example.core.character.TattooZone
 import com.example.core.character.JointsSidecar
 import com.example.core.gltf.CharacterSettings
 import com.example.core.gltf.ExportCharacterInput
@@ -118,13 +127,32 @@ class SceneMeshPart(
         private set
     var patternScale: Float = 12f
         private set
+    var treatmentMask: Int = 0
+        private set
+    var fabricWeaveKind: Int = Shaders.fabricWeaveIdFor(null, clothingId)
+    override val isTightFit: Boolean
+        get() = styleSpec.fitMode.equals("tight", ignoreCase = true)
+    var lastBodyFitSig: Int = 0
+        private set
+    var lastBodyFitLayerKey: Float = -1f
+        private set
 
     var hairStyleSpec: HairStyleSpec = HairStyleSpec()
         private set
     var styledHairResult: StyledHairResult? = null
         private set
 
-    fun applyStyleSpec(spec: GarmentStyleSpec, boneIndexByName: Map<String, Int>) {
+    fun applyStyleSpec(
+        spec: GarmentStyleSpec,
+        boneIndexByName: Map<String, Int>,
+        bodySurface: BodySurfaceIndex? = null,
+        boneNames: List<String> = emptyList(),
+        morphInfluences: Map<String, Float> = emptyMap(),
+        fabricPreset: String? = null,
+        extraLayerClearance: Float = 0f,
+        isDressOrSkirt: Boolean = false,
+        bodyFitSig: Int = 0
+    ) {
         val res = GarmentStyler.stylePrimitive(rawPrimitive, spec, boneIndexByName)
         styleSpec = spec
         styledResult = res
@@ -134,12 +162,50 @@ class SceneMeshPart(
         fullIndex = res.primitive.indices.copyOf()
         currentIndex = fullIndex.copyOf()
         lastEvaluated.fill(Float.NaN)
-        garmentBounds = res.bounds
+        for ((morphName, weight) in morphInfluences) {
+            val idx = targetIndexByName[morphName] ?: continue
+            currentInfluences[idx] = weight
+        }
+        evaluateMorphsIfDirty()
+
+        if (spec.fitMode.equals("tight", ignoreCase = true) && bodySurface != null) {
+            val fitRes = BodyFitDeformer.deformToBody(
+                styledPrimitive = primitive,
+                garmentMorphedPositions = morphedPositions,
+                garmentMorphedNormals = morphedNormals,
+                bodySurface = bodySurface,
+                spec = spec,
+                slot = clothingSlot,
+                clothingId = clothingId,
+                boneNames = boneNames,
+                fabricPreset = fabricPreset,
+                extraLayerClearance = extraLayerClearance,
+                isDressOrSkirt = isDressOrSkirt
+            )
+            primitive = fitRes.primitive
+            morphedPositions = fitRes.fittedPositions
+            morphedNormals = fitRes.fittedNormals
+            garmentBounds = GarmentStyler.measureBounds(
+                positions = primitive.positions,
+                skinIndices = primitive.skinIndices,
+                skinWeights = primitive.skinWeights,
+                boneIndexByName = boneIndexByName
+            )
+            lastBodyFitSig = bodyFitSig
+            lastBodyFitLayerKey = extraLayerClearance
+            for (i in currentInfluences.indices) lastEvaluated[i] = currentInfluences[i]
+        } else {
+            garmentBounds = res.bounds
+            lastBodyFitSig = 0
+            lastBodyFitLayerKey = -1f
+        }
+
         patternMode = res.patternMode
         patternScale = res.patternScale
+        treatmentMask = res.treatmentMask
+        fabricWeaveKind = Shaders.fabricWeaveIdFor(fabricPreset, clothingId)
         skinRevision++
         geomRevision++
-        evaluateMorphsIfDirty()
     }
 
     fun applyHairStyleSpec(spec: HairStyleSpec) {
@@ -243,6 +309,15 @@ class SceneMeshPart(
         }
         geomRevision++
     }
+
+    fun replaceGeometry(newPositions: FloatArray, newNormals: FloatArray?) {
+        newPositions.copyInto(morphedPositions)
+        val curNrm = morphedNormals
+        if (newNormals != null && curNrm != null && newNormals.size == curNrm.size) {
+            newNormals.copyInto(curNrm)
+        }
+        geomRevision++
+    }
 }
 
 class CharacterScene(private val assets: AssetProvider) {
@@ -303,6 +378,9 @@ class CharacterScene(private val assets: AssetProvider) {
     private var lastHairSwingState: HairSpringState = HairSpringState()
     private var elapsedTime: Float = 0f
     private var headCrownY: Float = 1.72f
+    private var bodyMinY: Float = 0.0f
+    private var bodyHeight: Float = 1.72f
+    private var bodyArmSplitX: Float = 0.165f
 
     val baseParts = ArrayList<SceneMeshPart>()
     val hairCache = LinkedHashMap<String, List<SceneMeshPart>>()
@@ -312,8 +390,34 @@ class CharacterScene(private val assets: AssetProvider) {
     val wornOutfit = ArrayList<String>()
     val clothColors = LinkedHashMap<String, ClothingColors>()
     val clothStyles = LinkedHashMap<String, GarmentStyleSpec>()
+    val accessories = LinkedHashMap<AccessorySlot, AccessorySelection>()
+    val tattoos = LinkedHashMap<TattooZone, TattooSelection>()
+    @Volatile
+    private var cachedTattooShaderState: TattooShaderState = TattooShaderState()
+    private val accessoryPartsBySlot = LinkedHashMap<AccessorySlot, List<SceneMeshPart>>()
+    private var accessoryRevision: Int = 0
+
+    @Volatile
+    var turntableEnabled: Boolean = false
+    private val turntableSpeedRadPerSec: Float = 0.42f
+
+    @Volatile
+    var selectedGarmentId: String? = null
+
+    // Reusable per-frame scratch buffers to minimize GC pressure and hit smooth 60fps on phones
+    private val frameDrawList = ArrayList<RenderPartDrawData>(24)
+    private val frameVisibleCloth = ArrayList<ClothPartHandle>(12)
+    private var frameBoneMatsCopy = FloatArray(0)
+    private val framePelvisXZ = FloatArray(2)
+    private val frameHairSwing = FloatArray(3)
+    private val frameHairSwingFront = FloatArray(3)
+    private val frameHairSwingSide = FloatArray(3)
+    private val frameSortedParts = ArrayList<SceneMeshPart>(24)
 
     private var bodyLayerIndex: IntArray = IntArray(0)
+    private var cachedBodySurface: BodySurfaceIndex? = null
+    private var bodyMorphVersion: Int = 1
+    private var cachedBodySurfaceVersion: Int = -1
     private var eyeHeadNode: RigNode? = null
     private var eyeRestQ: FloatArray = QMath.qIdentity()
     private var eyeLocalPos: FloatArray = floatArrayOf(0f, 0.05f, 0.1f)
@@ -513,10 +617,11 @@ class CharacterScene(private val assets: AssetProvider) {
     }
 
     fun allPartsSnapshot(): List<SceneMeshPart> {
-        val out = ArrayList<SceneMeshPart>(baseParts.size + hairCache.size * 2 + clothingCache.size * 2)
+        val out = ArrayList<SceneMeshPart>(baseParts.size + hairCache.size * 2 + clothingCache.size * 2 + accessoryPartsBySlot.size * 2)
         out.addAll(baseParts)
         for (list in hairCache.values) out.addAll(list)
         for (list in clothingCache.values) out.addAll(list)
+        for (list in accessoryPartsBySlot.values) out.addAll(list)
         return out
     }
 
@@ -549,16 +654,130 @@ class CharacterScene(private val assets: AssetProvider) {
         animator?.bodyChanged()
         bodyPart?.let { bp ->
             val pos = bp.morphedPositions
+            var minY = Float.POSITIVE_INFINITY
             var maxY = Float.NEGATIVE_INFINITY
             var k = 1
             while (k < pos.size) {
-                if (pos[k] > maxY) maxY = pos[k]
+                val y = pos[k]
+                if (y < minY) minY = y
+                if (y > maxY) maxY = y
                 k += 3
             }
-            if (maxY.isFinite() && maxY > 0.5f) headCrownY = maxY
+            if (maxY.isFinite() && maxY > 0.5f) {
+                headCrownY = maxY
+                bodyMinY = if (minY.isFinite()) minY else 0f
+                bodyHeight = (maxY - bodyMinY).coerceAtLeast(1.0f)
+                // Estimate shoulder/torso half-width near chest band (yn ~ 0.72..0.77) for tattoo arm separation
+                val chestLo = bodyMinY + bodyHeight * 0.72f
+                val chestHi = bodyMinY + bodyHeight * 0.77f
+                var torsoEdge = 0f
+                var v = 0
+                while (v + 2 < pos.size) {
+                    val vy = pos[v + 1]
+                    if (vy in chestLo..chestHi) {
+                        val ax = kotlin.math.abs(pos[v])
+                        if (ax in 0.08f..0.24f && ax > torsoEdge) torsoEdge = ax
+                    }
+                    v += 3
+                }
+                bodyArmSplitX = if (torsoEdge > 0.12f) torsoEdge * 0.90f else if (CharacterModel.sexOf(values) == "female") 0.155f else 0.175f
+            }
         }
+        bodyMorphVersion++
+        cachedBodySurface = null
+        reapplyTightFitsLocked()
         syncTintsLocked()
         calibrateHairLocked()
+    }
+
+    private fun getBodySurfaceLocked(skel: SkeletonInstance): BodySurfaceIndex? {
+        val bp = bodyPart ?: return null
+        val cached = cachedBodySurface
+        if (cached != null && cachedBodySurfaceVersion == bodyMorphVersion) return cached
+        bp.evaluateMorphsIfDirty()
+        val built = BodySurfaceIndex(
+            positions = bp.morphedPositions,
+            normals = bp.morphedNormals,
+            indices = bp.fullIndex,
+            skinIndices = bp.primitive.skinIndices,
+            skinWeights = bp.primitive.skinWeights,
+            boneNames = skel.boneNames
+        )
+        cachedBodySurface = built
+        cachedBodySurfaceVersion = bodyMorphVersion
+        return built
+    }
+
+    private fun extraLayerClearanceForLocked(id: String): Float {
+        val cat = clothingCatalog ?: return 0f
+        val byId = cat.items.associateBy { it.id }
+        val item = byId[id] ?: return 0f
+        if (item.slot != "outerwear") return 0f
+        val hasInnerTop = wornOutfit.any { otherId ->
+            if (otherId == id) return@any false
+            val other = byId[otherId] ?: return@any false
+            other.slot == "top"
+        }
+        return if (hasInnerTop) 0.0062f else 0f
+    }
+
+    private fun isDressOrSkirtId(id: String): Boolean {
+        val s = id.lowercase()
+        return s.contains("dress") || s.contains("skirt") || s.contains("midi") ||
+            s.contains("maxi") || s.contains("sarong")
+    }
+
+    private fun applyStyleToPartLocked(
+        id: String,
+        part: SceneMeshPart,
+        spec: GarmentStyleSpec,
+        skel: SkeletonInstance,
+        infl: Map<String, Float> = CharacterModel.sliderInfluences(values)
+    ) {
+        val isTight = spec.fitMode.equals("tight", ignoreCase = true)
+        val bodySurface = if (isTight) getBodySurfaceLocked(skel) else null
+        val fabricPreset = clothRuntime?.getGarmentPhysics(id)?.fabricPreset
+        val layerClear = if (isTight) extraLayerClearanceForLocked(id) else 0f
+        part.applyStyleSpec(
+            spec = spec,
+            boneIndexByName = skel.byName,
+            bodySurface = bodySurface,
+            boneNames = skel.boneNames,
+            morphInfluences = infl,
+            fabricPreset = fabricPreset,
+            extraLayerClearance = layerClear,
+            isDressOrSkirt = isDressOrSkirtId(id),
+            bodyFitSig = bodyMorphVersion
+        )
+    }
+
+    private fun reapplyTightFitsLocked(forceFabricId: String? = null) {
+        val skel = skeleton ?: return
+        val infl = CharacterModel.sliderInfluences(values)
+        var anyRefitted = false
+        for (id in wornOutfit) {
+            val spec = clothStyles[id] ?: continue
+            if (!spec.fitMode.equals("tight", ignoreCase = true)) continue
+            val parts = clothingCache[id].orEmpty()
+            val layerClear = extraLayerClearanceForLocked(id)
+            for (p in parts) {
+                if (forceFabricId == id || p.lastBodyFitSig != bodyMorphVersion ||
+                    abs(p.lastBodyFitLayerKey - layerClear) > 1e-4f
+                ) {
+                    applyStyleToPartLocked(id, p, spec, skel, infl)
+                    anyRefitted = true
+                }
+            }
+        }
+        if (anyRefitted) {
+            applyMorphDictToAll(lastEyeWeights)
+            applyMorphDictToAll(lastBreastWeights)
+            for (id in wornOutfit) {
+                clothingCache[id]?.forEach { it.evaluateMorphsIfDirty() }
+            }
+            applyZonesLocked()
+            clothRuntime?.reset()
+        }
     }
 
     private fun syncTintsLocked() {
@@ -784,7 +1003,7 @@ class CharacterScene(private val assets: AssetProvider) {
                 val parts = clothingCache[id].orEmpty()
                 if (skel != null && parts.isNotEmpty()) {
                     val effective = targetStyle ?: GarmentStyleSpec()
-                    for (p in parts) p.applyStyleSpec(effective, skel.byName)
+                    for (p in parts) applyStyleToPartLocked(id, p, effective, skel)
                 }
             }
         }
@@ -864,6 +1083,7 @@ class CharacterScene(private val assets: AssetProvider) {
             applyMorphDictToAll(CharacterModel.sliderInfluences(values))
             applyMorphDictToAll(lastEyeWeights)
             applyMorphDictToAll(lastBreastWeights)
+            reapplyTightFitsLocked()
             applyZonesLocked()
             syncTintsLocked()
             for (p in allPartsSnapshot()) if (p.visible) p.evaluateMorphsIfDirty()
@@ -912,7 +1132,7 @@ class CharacterScene(private val assets: AssetProvider) {
                 )
                 val initialSpec = clothStyles[id]
                 if (initialSpec != null) {
-                    p.applyStyleSpec(initialSpec, skel.byName)
+                    applyStyleToPartLocked(id, p, initialSpec, skel)
                 } else {
                     p.ensureBoundsWithSkeleton(skel.byName)
                 }
@@ -924,6 +1144,7 @@ class CharacterScene(private val assets: AssetProvider) {
     }
 
     private fun isExposedByCut(st: StyledPrimitiveResult, cx: Float, cy: Float, cz: Float): Boolean {
+        if (st.exposeBodyUnderCutout) return true
         val cropY = st.cropCutY
         val slX = st.sleeveCutX
         val exposedCrop = cropY != null && cy < cropY + 0.014f
@@ -986,7 +1207,7 @@ class CharacterScene(private val assets: AssetProvider) {
             for (z in item.hidesBodyZones) itemMask = itemMask or (cat.bodyZones[z] ?: 0)
             if (itemMask == 0) continue
             val styled = clothingCache[id]?.firstOrNull()?.styledResult
-            if (styled != null && (styled.cropCutY != null || styled.sleeveCutX != null || styled.hasNeckCut)) {
+            if (styled != null && (styled.exposeBodyUnderCutout || styled.cropCutY != null || styled.sleeveCutX != null || styled.hasNeckCut)) {
                 bodyCutGuards.add(itemMask to styled)
             } else {
                 bodyNonCutMask = bodyNonCutMask or itemMask
@@ -1051,10 +1272,11 @@ class CharacterScene(private val assets: AssetProvider) {
             val skel = skeleton ?: return
             clothStyles[id] = spec
             val parts = clothingCache[id].orEmpty()
+            val infl = CharacterModel.sliderInfluences(values)
             for (p in parts) {
-                p.applyStyleSpec(spec, skel.byName)
+                applyStyleToPartLocked(id, p, spec, skel, infl)
             }
-            applyMorphDictToAll(CharacterModel.sliderInfluences(values))
+            applyMorphDictToAll(infl)
             applyMorphDictToAll(lastEyeWeights)
             applyMorphDictToAll(lastBreastWeights)
             for (p in parts) p.evaluateMorphsIfDirty()
@@ -1065,7 +1287,19 @@ class CharacterScene(private val assets: AssetProvider) {
 
     fun setGarmentPhysics(id: String, spec: GarmentPhysicsSpec) {
         synchronized(lock) {
+            val prevPreset = clothRuntime?.getGarmentPhysics(id)?.fabricPreset
             clothRuntime?.setGarmentPhysics(id, spec)
+            // Update cached GPU fabric weave kind immediately when material changes
+            val newWeave = Shaders.fabricWeaveIdFor(spec.fabricPreset, id)
+            clothingCache[id]?.forEach { part ->
+                part.fabricWeaveKind = newWeave
+            }
+            // When fabric stretch changes on a Tight garment, refit 3D clearance immediately
+            if (prevPreset != spec.fabricPreset &&
+                clothStyles[id]?.fitMode.equals("tight", ignoreCase = true)
+            ) {
+                reapplyTightFitsLocked(forceFabricId = id)
+            }
         }
     }
 
@@ -1147,6 +1381,220 @@ class CharacterScene(private val assets: AssetProvider) {
             }
             res
         }
+    }
+
+    data class GarmentRayHit(
+        val clothingId: String,
+        val rayT: Float,
+        val layer: Int,
+        val hitPoint: FloatArray
+    )
+
+    /**
+     * Exact ray-triangle picking against all visible posed/morphed/cloth-simulated worn garments
+     * and the visible base body mesh. Overlapping garments resolve to the strictly closest hit
+     * (ties within 2mm favor higher garment layer so outerwear always wins over underlayers).
+     */
+    fun pickWornGarmentAtNdc(ndcX: Float, ndcY: Float, aspect: Float): String? {
+        if (!ready) return null
+        val (orig, dir) = camera.ndcRay(ndcX, ndcY, aspect)
+        return pickWornGarmentAtRay(orig, dir)?.clothingId
+    }
+
+    fun pickWornGarmentAtRay(orig: FloatArray, dir: FloatArray): GarmentRayHit? {
+        if (!ready) return null
+        return synchronized(lock) {
+            val skel = skeleton ?: return null
+            val skinMats = skel.skinMatrices
+            val boneCount = skel.bones.size
+            val cr = clothRuntime
+            val byId = clothingCatalog?.items?.associateBy { it.id }.orEmpty()
+
+            // First find nearest visible body hit so garments behind exposed skin cannot be picked through it.
+            var nearestBodyT = Float.POSITIVE_INFINITY
+            val bp = bodyPart
+            if (bp != null && bp.visible && !bp.covered && bp.currentIndex.isNotEmpty()) {
+                val bodyPos = computeWorldPositionsForPart(bp, null, skinMats, boneCount)
+                val bHit = raycastPartTriangles(orig, dir, bodyPos, bp.currentIndex)
+                if (bHit != null) {
+                    nearestBodyT = bHit
+                }
+            }
+
+            var best: GarmentRayHit? = null
+            for (id in wornOutfit) {
+                val item = byId[id]
+                // Skip invisible/base underwear from direct tap unless user explicitly picks it via layer switcher
+                if (item != null && (item.slot == "underwear" || item.slot == "bra")) continue
+                val parts = clothingCache[id] ?: continue
+                for (part in parts) {
+                    if (!part.visible || part.covered || part.currentIndex.isEmpty()) continue
+                    val proxy = cr?.proxyFor(part)
+                    val worldPos = computeWorldPositionsForPart(part, proxy, skinMats, boneCount)
+                    val hitT = raycastPartTriangles(orig, dir, worldPos, part.currentIndex) ?: continue
+                    // Allow slight 8mm tolerance so body-hugging tight garments on the skin still win cleanly.
+                    if (hitT > nearestBodyT + 0.008f) continue
+                    val better = when {
+                        best == null -> true
+                        hitT < best.rayT - 0.002f -> true
+                        abs(hitT - best.rayT) <= 0.002f && part.layer > best.layer -> true
+                        else -> false
+                    }
+                    if (better) {
+                        best = GarmentRayHit(
+                            clothingId = id,
+                            rayT = hitT,
+                            layer = part.layer,
+                            hitPoint = floatArrayOf(
+                                orig[0] + dir[0] * hitT,
+                                orig[1] + dir[1] * hitT,
+                                orig[2] + dir[2] * hitT
+                            )
+                        )
+                    }
+                }
+            }
+            best
+        }
+    }
+
+    private fun computeWorldPositionsForPart(
+        part: SceneMeshPart,
+        proxy: ClothProxyOutput?,
+        skinMats: FloatArray,
+        boneCount: Int
+    ): FloatArray {
+        if (proxy != null) return proxy.positions
+        val src = part.morphedPositions
+        val joints = part.primitive.skinIndices
+        val weights = part.primitive.skinWeights
+        if (joints == null || weights == null || boneCount <= 0) return src
+        val vCount = src.size / 3
+        val out = FloatArray(src.size)
+        for (v in 0 until vCount) {
+            val pOff = v * 3
+            val sOff = v * 4
+            val x = src[pOff]
+            val y = src[pOff + 1]
+            val z = src[pOff + 2]
+            var rx = 0f
+            var ry = 0f
+            var rz = 0f
+            var wSum = 0f
+            for (k in 0 until 4) {
+                val w = if (sOff + k < weights.size) weights[sOff + k] else 0f
+                if (w <= 1e-6f) continue
+                val bi = if (sOff + k < joints.size) joints[sOff + k] else 0
+                if (bi !in 0 until boneCount) continue
+                val m = bi * 16
+                rx += w * (skinMats[m] * x + skinMats[m + 4] * y + skinMats[m + 8] * z + skinMats[m + 12])
+                ry += w * (skinMats[m + 1] * x + skinMats[m + 5] * y + skinMats[m + 9] * z + skinMats[m + 13])
+                rz += w * (skinMats[m + 2] * x + skinMats[m + 6] * y + skinMats[m + 10] * z + skinMats[m + 14])
+                wSum += w
+            }
+            if (wSum > 1e-6f) {
+                out[pOff] = rx
+                out[pOff + 1] = ry
+                out[pOff + 2] = rz
+            } else {
+                out[pOff] = x
+                out[pOff + 1] = y
+                out[pOff + 2] = z
+            }
+        }
+        return out
+    }
+
+    private fun raycastPartTriangles(
+        orig: FloatArray,
+        dir: FloatArray,
+        worldPos: FloatArray,
+        indices: IntArray
+    ): Float? {
+        if (worldPos.isEmpty() || indices.size < 3) return null
+        // Fast AABB slab reject before testing triangles
+        var minX = Float.POSITIVE_INFINITY
+        var minY = Float.POSITIVE_INFINITY
+        var minZ = Float.POSITIVE_INFINITY
+        var maxX = Float.NEGATIVE_INFINITY
+        var maxY = Float.NEGATIVE_INFINITY
+        var maxZ = Float.NEGATIVE_INFINITY
+        var k = 0
+        while (k + 2 < worldPos.size) {
+            val px = worldPos[k]; val py = worldPos[k + 1]; val pz = worldPos[k + 2]
+            if (px < minX) minX = px; if (px > maxX) maxX = px
+            if (py < minY) minY = py; if (py > maxY) maxY = py
+            if (pz < minZ) minZ = pz; if (pz > maxZ) maxZ = pz
+            k += 3
+        }
+        if (!rayIntersectsAabb(orig, dir, minX - 0.01f, minY - 0.01f, minZ - 0.01f, maxX + 0.01f, maxY + 0.01f, maxZ + 0.01f)) {
+            return null
+        }
+
+        val ox = orig[0]; val oy = orig[1]; val oz = orig[2]
+        val dx = dir[0]; val dy = dir[1]; val dz = dir[2]
+        var bestT = Float.POSITIVE_INFINITY
+        var found = false
+        var i = 0
+        while (i + 2 < indices.size) {
+            val ia = indices[i] * 3
+            val ib = indices[i + 1] * 3
+            val ic = indices[i + 2] * 3
+            val ax = worldPos[ia]; val ay = worldPos[ia + 1]; val az = worldPos[ia + 2]
+            val e1x = worldPos[ib] - ax; val e1y = worldPos[ib + 1] - ay; val e1z = worldPos[ib + 2] - az
+            val e2x = worldPos[ic] - ax; val e2y = worldPos[ic + 1] - ay; val e2z = worldPos[ic + 2] - az
+            val px = dy * e2z - dz * e2y
+            val py = dz * e2x - dx * e2z
+            val pz = dx * e2y - dy * e2x
+            val det = e1x * px + e1y * py + e1z * pz
+            if (abs(det) > 1e-6f) {
+                val invDet = 1f / det
+                val tx = ox - ax; val ty = oy - ay; val tz = oz - az
+                val u = (tx * px + ty * py + tz * pz) * invDet
+                if (u in 0f..1f) {
+                    val qx = ty * e1z - tz * e1y
+                    val qy = tz * e1x - tx * e1z
+                    val qz = tx * e1y - ty * e1x
+                    val v = (dx * qx + dy * qy + dz * qz) * invDet
+                    if (v >= 0f && u + v <= 1f) {
+                        val t = (e2x * qx + e2y * qy + e2z * qz) * invDet
+                        if (t > 0.02f && t < bestT) {
+                            bestT = t
+                            found = true
+                        }
+                    }
+                }
+            }
+            i += 3
+        }
+        return if (found) bestT else null
+    }
+
+    private fun rayIntersectsAabb(
+        orig: FloatArray,
+        dir: FloatArray,
+        minX: Float, minY: Float, minZ: Float,
+        maxX: Float, maxY: Float, maxZ: Float
+    ): Boolean {
+        var tMin = Float.NEGATIVE_INFINITY
+        var tMax = Float.POSITIVE_INFINITY
+        val mins = floatArrayOf(minX, minY, minZ)
+        val maxs = floatArrayOf(maxX, maxY, maxZ)
+        for (axis in 0 until 3) {
+            val d = dir[axis]
+            val o = orig[axis]
+            if (abs(d) < 1e-6f) {
+                if (o < mins[axis] || o > maxs[axis]) return false
+            } else {
+                var t1 = (mins[axis] - o) / d
+                var t2 = (maxs[axis] - o) / d
+                if (t1 > t2) { val tmp = t1; t1 = t2; t2 = tmp }
+                if (t1 > tMin) tMin = t1
+                if (t2 < tMax) tMax = t2
+                if (tMin > tMax) return false
+            }
+        }
+        return tMax >= 0.02f
     }
 
     fun playClip(clip: String?) {
@@ -1236,7 +1684,7 @@ class CharacterScene(private val assets: AssetProvider) {
                 val skel = skeleton
                 if (skel != null) {
                     val resetSpec = it.style ?: GarmentStyleSpec()
-                    for (p in parts) p.applyStyleSpec(resetSpec, skel.byName)
+                    for (p in parts) applyStyleToPartLocked(it.id, p, resetSpec, skel)
                 }
             }
             breastPhysics.reset()
@@ -1253,11 +1701,130 @@ class CharacterScene(private val assets: AssetProvider) {
             clothRuntime?.setWind(0f)
             clothRuntime?.reset()
             lastPinMarkers = emptyList()
+            accessories.clear()
+            accessoryPartsBySlot.clear()
             applyAllSlidersAndSkeletonLocked()
         }
         setHair(hairManifest?.default)
         setOutfit(null)
     }
+
+    private fun boneRestPositionsLocked(skel: SkeletonInstance): Map<String, FloatArray> {
+        val out = HashMap<String, FloatArray>()
+        for (name in listOf("head", "neck_01", "lowerarm_l", "hand_l", "lowerarm_r", "hand_r")) {
+            val bi = skel.byName[name] ?: continue
+            val restWorld = QMath.mat4Invert(skel.boneInverses[bi])
+            out[name] = floatArrayOf(restWorld[12], restWorld[13], restWorld[14])
+        }
+        return out
+    }
+
+    private fun rebuildAccessorySlotLocked(selection: AccessorySelection) {
+        val skel = skeleton ?: return
+        val bonePos = boneRestPositionsLocked(skel)
+        val built = AccessoryBuilder.buildMeshes(selection, bonePos, skel.byName)
+        val existingList = accessoryPartsBySlot[selection.slot]
+        val canReuse = existingList != null &&
+            existingList.size == built.size &&
+            existingList.indices.all { i ->
+                val ex = existingList[i].primitive
+                val nw = built[i].primitive
+                existingList[i].name == built[i].name &&
+                    ex.positions.size == nw.positions.size &&
+                    ex.indices.size == nw.indices.size
+            }
+        if (canReuse && existingList != null) {
+            for (i in built.indices) {
+                val part = existingList[i]
+                val gen = built[i]
+                part.replaceGeometry(gen.primitive.positions, gen.primitive.normals)
+                part.primaryHex = gen.primaryHex
+                part.secondaryHex = gen.secondaryHex
+            }
+            return
+        }
+        val rev = ++accessoryRevision
+        val parts = built.map { gen ->
+            SceneMeshPart(
+                key = "acc:${selection.slot.id}:${gen.name}:$rev",
+                name = gen.name,
+                kind = "accessory",
+                primitiveInit = gen.primitive,
+                defaultWeights = FloatArray(0),
+                material = gen.material,
+                textures = emptyList(),
+                images = emptyList()
+            ).apply {
+                primaryHex = gen.primaryHex
+                secondaryHex = gen.secondaryHex
+                visible = true
+            }
+        }
+        accessoryPartsBySlot[selection.slot] = parts
+    }
+
+    fun setAccessory(selection: AccessorySelection) {
+        synchronized(lock) {
+            accessories[selection.slot] = selection
+            rebuildAccessorySlotLocked(selection)
+        }
+    }
+
+    fun removeAccessory(slot: AccessorySlot) {
+        synchronized(lock) {
+            accessories.remove(slot)
+            accessoryPartsBySlot.remove(slot)
+        }
+    }
+
+    fun setAccessories(list: List<AccessorySelection>) {
+        synchronized(lock) {
+            accessories.clear()
+            accessoryPartsBySlot.clear()
+            for (sel in list) {
+                accessories[sel.slot] = sel
+                rebuildAccessorySlotLocked(sel)
+            }
+        }
+    }
+
+    fun clearAccessories() {
+        synchronized(lock) {
+            accessories.clear()
+            accessoryPartsBySlot.clear()
+        }
+    }
+
+    fun setTattoo(selection: TattooSelection) {
+        synchronized(lock) {
+            tattoos[selection.zone] = selection
+            cachedTattooShaderState = TattooCatalog.toShaderState(tattoos.values)
+        }
+    }
+
+    fun removeTattoo(zone: TattooZone) {
+        synchronized(lock) {
+            tattoos.remove(zone)
+            cachedTattooShaderState = TattooCatalog.toShaderState(tattoos.values)
+        }
+    }
+
+    fun setTattoos(list: List<TattooSelection>) {
+        synchronized(lock) {
+            tattoos.clear()
+            for (sel in list) tattoos[sel.zone] = sel
+            cachedTattooShaderState = TattooCatalog.toShaderState(tattoos.values)
+        }
+    }
+
+    fun clearTattoos() {
+        synchronized(lock) {
+            tattoos.clear()
+            cachedTattooShaderState = TattooShaderState()
+        }
+    }
+
+    fun allTattoos(): List<TattooSelection> = synchronized(lock) { tattoos.values.toList() }
 
     fun currentSettings(): CharacterSettings = synchronized(lock) {
         SettingsCodec.makeSettings(
@@ -1389,8 +1956,17 @@ class CharacterScene(private val assets: AssetProvider) {
         val headCrownY: Float,
         val hairShine: Float,
         val hairColorHex: String,
+        val stageMood: StageMood,
+        val tattooState: TattooShaderState,
+        val bodyMinY: Float,
+        val bodyHeight: Float,
+        val bodyArmSplitX: Float,
+        val selectedGarmentId: String?,
         val drawList: List<RenderPartDrawData>
     )
+
+    @Volatile
+    var stageMood: StageMood = StageMood.STUDIO
 
     fun animatorState(): AnimatorState? = synchronized(lock) { animator?.state() }
 
@@ -1403,45 +1979,74 @@ class CharacterScene(private val assets: AssetProvider) {
         }
     }
 
-    /** Single-lock tick + snapshot for the GL thread to avoid lock thrashing and torn state. */
+    /** Single-lock tick + snapshot for the GL thread to avoid lock thrashing, GC spikes, and torn state. */
     fun tickAndSnapshot(dt: Float): RenderFrameSnapshot? {
         if (!ready) return null
+        if (turntableEnabled && !touchActive) {
+            camera.orbit(turntableSpeedRadPerSec * dt.coerceIn(0f, 0.1f), 0f)
+        }
         synchronized(lock) {
             if (!ready) return null
             tickLocked(dt)
             val skel = skeleton ?: return null
             val bi = skel.byName["pelvis"]
-            val pXZ = if (bi != null) {
+            if (bi != null) {
                 val p = skel.bones[bi].worldPosition()
-                floatArrayOf(p[0], p[2])
-            } else floatArrayOf(0f, 0f)
+                framePelvisXZ[0] = p[0]
+                framePelvisXZ[1] = p[2]
+            } else {
+                framePelvisXZ[0] = 0f
+                framePelvisXZ[1] = 0f
+            }
             val hcEnabled = hairCollideEnabled
             val cr = clothRuntime
             val curHairSpec = currentHairId?.let { hairStyleSpecs[it] } ?: HairStyleSpec()
             val scalpFadeVal = if (currentHairId == null) 0f else curHairSpec.scalpFade
-            val visible = visiblePartsSnapshot().sortedBy { partSortOrder(it) }
-            val drawData = visible.map { part ->
+
+            frameSortedParts.clear()
+            for (p in baseParts) if (p.visible && !p.covered) frameSortedParts.add(p)
+            for (list in hairCache.values) for (p in list) if (p.visible && !p.covered) frameSortedParts.add(p)
+            for (list in clothingCache.values) for (p in list) if (p.visible && !p.covered) frameSortedParts.add(p)
+            for (list in accessoryPartsBySlot.values) for (p in list) if (p.visible && !p.covered) frameSortedParts.add(p)
+            frameSortedParts.sortBy { partSortOrder(it) }
+
+            frameDrawList.clear()
+            for (i in frameSortedParts.indices) {
+                val part = frameSortedParts[i]
                 val proxy = cr?.proxyFor(part)
                 val hc = if (part.kind == "hair" && hcEnabled) hairColliders[part] else null
                 val pos = proxy?.positions ?: part.morphedPositions
                 val nrm = proxy?.normals ?: part.morphedNormals ?: pos
-                RenderPartDrawData(
-                    part = part,
-                    proxy = proxy,
-                    hairCollider = hc,
-                    positions = pos,
-                    normals = nrm
+                frameDrawList.add(
+                    RenderPartDrawData(
+                        part = part,
+                        proxy = proxy,
+                        hairCollider = hc,
+                        positions = pos,
+                        normals = nrm
+                    )
                 )
             }
+
+            val neededFloats = skel.bones.size * 16
+            if (frameBoneMatsCopy.size < neededFloats) {
+                frameBoneMatsCopy = FloatArray(neededFloats)
+            }
+            skel.skinMatrices.copyInto(frameBoneMatsCopy, 0, 0, neededFloats)
+
+            lastHairSwing.copyInto(frameHairSwing, 0, 0, 3)
+            lastHairSwingState.front.copyInto(frameHairSwingFront, 0, 0, 3)
+            lastHairSwingState.side.copyInto(frameHairSwingSide, 0, 0, 3)
+
             return RenderFrameSnapshot(
                 boneCount = skel.bones.size,
-                boneMatrices = skel.skinMatrices.copyOf(skel.bones.size * 16),
-                pelvisXZ = pXZ,
+                boneMatrices = frameBoneMatsCopy,
+                pelvisXZ = framePelvisXZ,
                 areolaStrength = CharacterModel.areolaStrength(values["gender"] ?: 1f),
                 hairCollideEnabled = hcEnabled,
-                hairSwing = lastHairSwing.copyOf(),
-                hairSwingFront = lastHairSwingState.front.copyOf(),
-                hairSwingSide = lastHairSwingState.side.copyOf(),
+                hairSwing = frameHairSwing,
+                hairSwingFront = frameHairSwingFront,
+                hairSwingSide = frameHairSwingSide,
                 elapsedTime = elapsedTime,
                 windStrength = windStrength,
                 scalpFade = scalpFadeVal,
@@ -1449,7 +2054,13 @@ class CharacterScene(private val assets: AssetProvider) {
                 headCrownY = headCrownY,
                 hairShine = curHairSpec.shine,
                 hairColorHex = hairColor,
-                drawList = drawData
+                stageMood = stageMood,
+                tattooState = cachedTattooShaderState,
+                bodyMinY = bodyMinY,
+                bodyHeight = bodyHeight,
+                bodyArmSplitX = bodyArmSplitX,
+                selectedGarmentId = selectedGarmentId,
+                drawList = frameDrawList
             )
         }
     }
@@ -1525,15 +2136,27 @@ class CharacterScene(private val assets: AssetProvider) {
         }
         applyMorphDictToAll(lastBreastWeights)
 
-        // Evaluate morph targets for all visible parts
-        val visibleCloth = ArrayList<ClothPartHandle>()
-        for (p in allPartsSnapshot()) {
-            if (p.visible && !p.covered) {
-                p.evaluateMorphsIfDirty()
-                if (p.kind == "clothing" && (ClothPinSynthesizer.isClothEligible(p.clothingSlot) || p.primitive.clothPin != null)) {
-                    visibleCloth.add(p)
+        // Evaluate morph targets for all visible parts using reusable buffer
+        frameVisibleCloth.clear()
+        val visibleCloth = frameVisibleCloth
+        for (p in baseParts) {
+            if (p.visible && !p.covered) p.evaluateMorphsIfDirty()
+        }
+        for (list in hairCache.values) {
+            for (p in list) if (p.visible && !p.covered) p.evaluateMorphsIfDirty()
+        }
+        for (list in clothingCache.values) {
+            for (p in list) {
+                if (p.visible && !p.covered) {
+                    p.evaluateMorphsIfDirty()
+                    if (p.kind == "clothing" && (ClothPinSynthesizer.isClothEligible(p.clothingSlot) || p.primitive.clothPin != null)) {
+                        visibleCloth.add(p)
+                    }
                 }
             }
+        }
+        for (list in accessoryPartsBySlot.values) {
+            for (p in list) if (p.visible && !p.covered) p.evaluateMorphsIfDirty()
         }
 
         // Cloth simulation

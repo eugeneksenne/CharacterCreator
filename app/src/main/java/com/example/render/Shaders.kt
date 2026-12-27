@@ -16,6 +16,7 @@ object Shaders {
     const val PORE_STRENGTH = 0.28f
 
     const val HAIR_TEX_SIZE = 512
+    const val WEAVE_TEX_SIZE = 256
 
     @Volatile
     var cachedPoreBytes: ByteArray? = null
@@ -30,6 +31,13 @@ object Shaders {
 
     @Volatile
     private var hairWarmStarted = false
+
+    @Volatile
+    var cachedWeaveBytes: ByteArray? = null
+        private set
+
+    @Volatile
+    private var weaveWarmStarted = false
 
     fun warmPoreTextureAsync() {
         if (cachedPoreBytes != null || poreWarmStarted) return
@@ -57,6 +65,158 @@ object Shaders {
         t.name = "hair-tex-gen"
         t.isDaemon = true
         t.start()
+    }
+
+    fun warmFabricWeaveAsync() {
+        if (cachedWeaveBytes != null || weaveWarmStarted) return
+        synchronized(this) {
+            if (cachedWeaveBytes != null || weaveWarmStarted) return
+            weaveWarmStarted = true
+        }
+        val t = Thread {
+            cachedWeaveBytes = makeFabricWeaveTextureBytes(WEAVE_TEX_SIZE, 47)
+        }
+        t.name = "weave-tex-gen"
+        t.isDaemon = true
+        t.start()
+    }
+
+    /**
+     * Maps garment physics preset / material id to GPU weave shader kind:
+     * 0=plain cotton, 1=denim twill, 2=ribbed knit/wool, 3=leather grain,
+     * 4=linen slub, 5=satin/silk, 6=corduroy, 7=mesh.
+     */
+    fun fabricWeaveIdFor(presetOrMaterial: String?, clothingId: String? = null): Int {
+        val key = presetOrMaterial?.lowercase().orEmpty()
+        return when {
+            key == "denim" -> 1
+            key in setOf("wool_coat", "wool", "knit", "fleece", "velvet") -> 2
+            key == "leather" -> 3
+            key == "linen" -> 4
+            key in setOf("satin", "silk_chiffon", "silk", "chiffon") -> 5
+            key == "corduroy" -> 6
+            key == "mesh" -> 7
+            key in setOf("cotton_jersey", "cotton") -> 0
+            else -> {
+                val id = clothingId?.lowercase().orEmpty()
+                when {
+                    id.contains("jean") || id.contains("denim") -> 1
+                    id.contains("leather") || id.contains("bomber") || id.contains("boot") -> 3
+                    id.contains("sweater") || id.contains("hoodie") || id.contains("coat") || id.contains("blazer") -> 2
+                    id.contains("linen") || id.contains("chino") || id.contains("oxford") || id.contains("cargo") -> 4
+                    id.contains("satin") || id.contains("silk") || id.contains("slip") || id.contains("cocktail") || id.contains("sundress") -> 5
+                    id.contains("cord") -> 6
+                    id.contains("mesh") -> 7
+                    else -> 0
+                }
+            }
+        }
+    }
+
+    /**
+     * Deterministic seamless tileable RGBA8 multi-fabric height/grain map:
+     * - R: 3/1 diagonal twill weave (denim, corduroy, satin micro-twill)
+     * - G: orthogonal basket/slub cross-weave (cotton jersey, linen, mesh)
+     * - B: vertical ribbed knit wales (wool, sweaters, fleece, corduroy)
+     * - A: organic pebble grain cells (leather, suede)
+     */
+    fun makeFabricWeaveTextureBytes(n: Int = WEAVE_TEX_SIZE, seed: Int = 47): ByteArray {
+        fun hash2(ix: Int, iy: Int, period: Int, salt: Int): Float {
+            val wx = ((ix % period) + period) % period
+            val wy = ((iy % period) + period) % period
+            var h = wx * 374761393 + wy * 668265263 + salt * 1442695041 + seed * 1597334677
+            h = (h xor (h ushr 13)) * 1274126177
+            val u = (h xor (h ushr 16)).toUInt().toDouble()
+            return (u / 4294967296.0).toFloat()
+        }
+
+        fun valueNoise(u: Float, v: Float, period: Int, salt: Int): Float {
+            val fx = u * period
+            val fy = v * period
+            val x0 = floor(fx.toDouble()).toInt()
+            val y0 = floor(fy.toDouble()).toInt()
+            val tx = fx - x0
+            val ty = fy - y0
+            val sx = tx * tx * (3f - 2f * tx)
+            val sy = ty * ty * (3f - 2f * ty)
+            val v00 = hash2(x0, y0, period, salt)
+            val v10 = hash2(x0 + 1, y0, period, salt)
+            val v01 = hash2(x0, y0 + 1, period, salt)
+            val v11 = hash2(x0 + 1, y0 + 1, period, salt)
+            val a0 = v00 + (v10 - v00) * sx
+            val a1 = v01 + (v11 - v01) * sx
+            return a0 + (a1 - a0) * sy
+        }
+
+        fun worleyPebble(u: Float, v: Float, cells: Int, salt: Int): Float {
+            val fx = u * cells
+            val fy = v * cells
+            val cx = floor(fx.toDouble()).toInt()
+            val cy = floor(fy.toDouble()).toInt()
+            var d1 = 9f
+            var d2 = 9f
+            for (dy in -1..1) {
+                for (dx in -1..1) {
+                    val jx = hash2(cx + dx, cy + dy, cells, salt) * 0.78f + 0.11f
+                    val jy = hash2(cx + dx, cy + dy, cells, salt + 17) * 0.78f + 0.11f
+                    val px = (cx + dx) + jx - fx
+                    val py = (cy + dy) + jy - fy
+                    val d = sqrt((px * px + py * py).toDouble()).toFloat()
+                    if (d < d1) {
+                        d2 = d1
+                        d1 = d
+                    } else if (d < d2) {
+                        d2 = d
+                    }
+                }
+            }
+            val ridge = ((d2 - d1) * 1.45f).coerceIn(0f, 1f)
+            return ridge * ridge * (3f - 2f * ridge)
+        }
+
+        val data = ByteArray(n * n * 4)
+        val invN = 1f / n.toFloat()
+        val twoPi = (2.0 * PI).toFloat()
+
+        for (y in 0 until n) {
+            val v = y * invN
+            for (x in 0 until n) {
+                val u = x * invN
+                // R: Crisp 3/1 diagonal twill ridge + subtle cross yarn (denim)
+                val twillPhase = (u * 24f + v * 24f) * twoPi
+                val warpCross = sin(u * 48f * twoPi) * 0.25f + cos(v * 24f * twoPi) * 0.2f
+                val twillGrain = (valueNoise(u, v, 16, 1) - 0.5f) * 0.22f
+                val twill = (0.52f + 0.34f * sin(twillPhase) + 0.14f * warpCross + twillGrain).coerceIn(0f, 1f)
+
+                // G: Orthogonal plain/linen cross-weave with natural slub thickness variation
+                val slubX = valueNoise(u, v, 8, 23) * 0.25f
+                val slubY = valueNoise(u, v, 12, 37) * 0.25f
+                val wx = 0.5f + 0.5f * cos(u * 32f * twoPi)
+                val wy = 0.5f + 0.5f * cos(v * 32f * twoPi)
+                val checker = 0.5f + 0.5f * sin(u * 16f * twoPi) * sin(v * 16f * twoPi)
+                val overUnder = wx * checker + wy * (1f - checker)
+                val basket = (0.28f + 0.54f * overUnder + (slubX + slubY - 0.25f) * 0.48f).coerceIn(0f, 1f)
+
+                // B: Vertical ribbed knit / interlocking V-stitches (wool, knit, sweater)
+                val ribPhase = u * 16f * twoPi
+                val ribCol = 0.5f + 0.5f * cos(ribPhase)
+                val vStitch = sin((v * 24f + abs(sin(u * 16f * PI.toFloat())) * 0.85f) * twoPi)
+                val fuzz = (valueNoise(u, v, 32, 53) - 0.5f) * 0.18f
+                val knit = (0.22f + 0.58f * ribCol + 0.16f * vStitch + fuzz).coerceIn(0f, 1f)
+
+                // A: Organic leather pebble grain (Worley cells + subtle crease)
+                val pebble = worleyPebble(u, v, 14, 71)
+                val crease = valueNoise(u, v, 6, 89)
+                val leather = (pebble * 0.78f + crease * 0.22f).coerceIn(0f, 1f)
+
+                val o = (y * n + x) * 4
+                data[o] = (twill * 255f).roundToInt().coerceIn(0, 255).toByte()
+                data[o + 1] = (basket * 255f).roundToInt().coerceIn(0, 255).toByte()
+                data[o + 2] = (knit * 255f).roundToInt().coerceIn(0, 255).toByte()
+                data[o + 3] = (leather * 255f).roundToInt().coerceIn(0, 255).toByte()
+            }
+        }
+        return data
     }
 
     /**
@@ -460,6 +620,8 @@ uniform int uHasMaskTex;
 uniform sampler2D uMaskTex;
 uniform int uHasHairMapTex;
 uniform sampler2D uHairMapTex;
+uniform int uHasWeaveTex;
+uniform sampler2D uWeaveTex;
 
 // Skin parameters
 uniform float uCcAreola;
@@ -469,6 +631,11 @@ uniform float uCcPoreRepeat;
 uniform float uCcPoreStrength;
 uniform vec4 uScalpFade;      // amount, crownY, hairlineHeight, unused
 uniform vec3 uScalpHairColor; // linear hair melanin color
+uniform int uTattooZoneMask;
+uniform int uTattooMotifPack;
+uniform vec4 uTattooInk;      // linear rgb + average opacity
+uniform float uTattooScale;
+uniform vec4 uBodyMetrics;    // minY, height, armSplitX, unused
 
 // Hair parameters (CC4 Smart Hair)
 uniform float uCcRootTone;
@@ -485,10 +652,26 @@ uniform float uCcLining;
 uniform int uPatternMode;
 uniform float uPatternScale;
 uniform vec4 uGarmentBounds; // minY, height, torsoHalfW, centerZ
+uniform int uTreatmentMask;
+uniform int uFabricWeaveKind; // 0=cotton,1=denim,2=knit/wool,3=leather,4=linen,5=satin,6=corduroy,7=mesh
+uniform float uSelectHighlight;
 
 // Cornea parameters
 uniform float uCcCatch;
 uniform vec3 uCcCatchDir;
+
+// Stage Mood lighting uniforms
+uniform vec3 uKeyDir;
+uniform vec3 uKeyCol;
+uniform vec3 uFillDir;
+uniform vec3 uFillCol;
+uniform vec3 uRimDir;
+uniform vec3 uRimCol;
+uniform vec3 uSkyCol;
+uniform vec3 uGndCol;
+uniform vec3 uEnvTop;
+uniform vec3 uEnvBot;
+uniform float uExposure;
 
 out vec4 fragColor;
 
@@ -505,6 +688,133 @@ mat3 cotangentFrame(vec3 N, vec3 p, vec2 uv) {
     vec3 B = dp2perp * duv1.y + dp1perp * duv2.y;
     float invmax = inversesqrt(max(dot(T, T), dot(B, B)) + 1e-12);
     return mat3(T * invmax, B * invmax, N);
+}
+
+// Procedural dermis-layer tattoo motif generator (anti-aliased fine linework & fills)
+float evalTattooMotif(int motif, vec2 p) {
+    if (motif == 0) {
+        // Botanical vine & delicate leaves
+        float stem = 1.0 - smoothstep(0.025, 0.065, abs(p.x - sin(p.y * 5.2) * 0.22));
+        float leafY = fract(p.y * 2.2) - 0.5;
+        float leafSide = (fract(p.y * 1.1) > 0.5) ? 1.0 : -1.0;
+        vec2 lp = vec2(p.x - sin(p.y * 5.2) * 0.22 - leafSide * 0.18, leafY * 1.55);
+        float ld = length(vec2(lp.x * 1.1, lp.y - lp.x * leafSide * 0.45));
+        float leafOutline = smoothstep(0.16, 0.13, ld) * (1.0 - smoothstep(0.08, 0.03, ld) * 0.45);
+        float berry = 1.0 - smoothstep(0.045, 0.075, length(vec2(p.x + leafSide * 0.14, leafY)));
+        return clamp(max(max(stem * 0.92, leafOutline * 0.88), berry * 0.72), 0.0, 1.0);
+    } else if (motif == 1) {
+        // Sacred geometric diamond lattice + dots
+        vec2 g = abs(fract(p * 2.4) - 0.5);
+        float diamond = 1.0 - smoothstep(0.02, 0.065, abs(g.x + g.y - 0.36));
+        float inner = 1.0 - smoothstep(0.02, 0.055, abs(max(g.x, g.y) - 0.16));
+        float dotC = 1.0 - smoothstep(0.04, 0.075, length(g));
+        return clamp(max(max(diamond, inner * 0.85), dotC * 0.9), 0.0, 1.0);
+    } else if (motif == 2) {
+        // Layered flowing wave arcs
+        float w1 = sin(p.x * 7.5 + sin(p.y * 4.5) * 1.4);
+        float w2 = cos(p.y * 11.0 + w1 * 1.3);
+        float arc = 1.0 - smoothstep(0.08, 0.22, abs(w2));
+        float ridge = smoothstep(0.55, 0.82, w1 * 0.5 + 0.5) * 0.55;
+        return clamp(max(arc * 0.92, ridge), 0.0, 1.0);
+    } else if (motif == 3) {
+        // Celestial crescent, sun rays & stars
+        vec2 q = fract(p * 1.35) - 0.5;
+        float rOuter = length(q);
+        float rInner = length(q - vec2(0.09, 0.06));
+        float moon = smoothstep(0.24, 0.21, rOuter) * smoothstep(0.17, 0.20, rInner);
+        float ang = atan(q.y, q.x);
+        float burst = smoothstep(0.86, 0.97, abs(cos(ang * 4.0))) * smoothstep(0.42, 0.26, rOuter) * smoothstep(0.24, 0.28, rOuter);
+        float star = 1.0 - smoothstep(0.025, 0.06, length(q - vec2(-0.24, 0.22)));
+        return clamp(max(max(moon, burst * 0.85), star), 0.0, 1.0);
+    } else if (motif == 4) {
+        // Bold sculpted tribal curves
+        float band = sin(p.y * 6.0 + abs(p.x) * 4.8) + 0.55 * cos(p.x * 8.2 - p.y * 2.5);
+        float sharp = smoothstep(0.28, 0.42, band) * (1.0 - smoothstep(0.95, 1.15, band));
+        float spear = smoothstep(0.14, 0.04, abs(p.x)) * smoothstep(0.65, 0.25, abs(sin(p.y * 3.8)));
+        return clamp(max(sharp, spear * 0.82), 0.0, 1.0);
+    }
+    // motif == 5: Minimalist twin contour bands
+    float f = fract(p.y * 3.2);
+    float thick = 1.0 - smoothstep(0.055, 0.09, abs(f - 0.36));
+    float thin = 1.0 - smoothstep(0.018, 0.04, abs(f - 0.58));
+    return clamp(max(thick, thin * 0.88), 0.0, 1.0);
+}
+
+float evalBodyTattooInk(vec3 lp, int zoneMask, int motifPack, float scale, vec4 bodyMetrics) {
+    if (zoneMask == 0) return 0.0;
+    float minY = bodyMetrics.x;
+    float bH = max(bodyMetrics.y, 1.0);
+    float armX = max(bodyMetrics.z, 0.145);
+    float yn = (lp.y - minY) / bH;
+    float ax = abs(lp.x);
+    float s = max(scale, 0.55);
+    float total = 0.0;
+
+    // 0: Left arm sleeve (upper/mid arm, +X)
+    if ((zoneMask & 1) != 0 && lp.x > armX * 0.92 && yn > 0.56 && yn < 0.84) {
+        float fadeX = smoothstep(armX * 0.92, armX * 1.12, lp.x);
+        float fadeY = smoothstep(0.56, 0.60, yn) * (1.0 - smoothstep(0.80, 0.84, yn));
+        float wrap = atan(lp.z, max(lp.x - armX * 0.85, 0.01));
+        vec2 uvT = vec2(wrap * 0.72, (yn - 0.70) * 8.5) * s;
+        total = max(total, evalTattooMotif(motifPack & 7, uvT) * fadeX * fadeY);
+    }
+    // 1: Right arm sleeve (-X)
+    if ((zoneMask & 2) != 0 && lp.x < -armX * 0.92 && yn > 0.56 && yn < 0.84) {
+        float fadeX = smoothstep(-armX * 0.92, -armX * 1.12, lp.x);
+        float fadeY = smoothstep(0.56, 0.60, yn) * (1.0 - smoothstep(0.80, 0.84, yn));
+        float wrap = atan(lp.z, max(-lp.x - armX * 0.85, 0.01));
+        vec2 uvT = vec2(wrap * 0.72, (yn - 0.70) * 8.5) * s;
+        total = max(total, evalTattooMotif((motifPack >> 3) & 7, uvT) * fadeX * fadeY);
+    }
+    // 2: Chest piece (front torso)
+    if ((zoneMask & 4) != 0 && lp.z > 0.01 && ax < armX * 0.88 && yn > 0.67 && yn < 0.82) {
+        float fadeZ = smoothstep(0.01, 0.055, lp.z);
+        float fadeX = 1.0 - smoothstep(armX * 0.58, armX * 0.86, ax);
+        float fadeY = smoothstep(0.67, 0.70, yn) * (1.0 - smoothstep(0.79, 0.82, yn));
+        vec2 uvT = vec2(lp.x * 7.2, (yn - 0.745) * 11.5) * s;
+        total = max(total, evalTattooMotif((motifPack >> 6) & 7, uvT) * fadeZ * fadeX * fadeY);
+    }
+    // 3: Back piece (upper/mid back)
+    if ((zoneMask & 8) != 0 && lp.z < -0.01 && ax < armX * 0.92 && yn > 0.59 && yn < 0.83) {
+        float fadeZ = smoothstep(-0.01, -0.05, lp.z);
+        float fadeX = 1.0 - smoothstep(armX * 0.62, armX * 0.90, ax);
+        float fadeY = smoothstep(0.59, 0.63, yn) * (1.0 - smoothstep(0.79, 0.83, yn));
+        vec2 uvT = vec2(lp.x * 6.4, (yn - 0.71) * 9.5) * s;
+        total = max(total, evalTattooMotif((motifPack >> 9) & 7, uvT) * fadeZ * fadeX * fadeY);
+    }
+    // 4: Left thigh (+X)
+    if ((zoneMask & 16) != 0 && lp.x > 0.015 && yn > 0.30 && yn < 0.49) {
+        float fadeX = smoothstep(0.015, 0.045, lp.x);
+        float fadeY = smoothstep(0.30, 0.33, yn) * (1.0 - smoothstep(0.46, 0.49, yn));
+        float wrap = atan(lp.z, lp.x - 0.09);
+        vec2 uvT = vec2(wrap * 0.68, (yn - 0.395) * 10.5) * s;
+        total = max(total, evalTattooMotif((motifPack >> 12) & 7, uvT) * fadeX * fadeY);
+    }
+    // 5: Right thigh (-X)
+    if ((zoneMask & 32) != 0 && lp.x < -0.015 && yn > 0.30 && yn < 0.49) {
+        float fadeX = smoothstep(-0.015, -0.045, lp.x);
+        float fadeY = smoothstep(0.30, 0.33, yn) * (1.0 - smoothstep(0.46, 0.49, yn));
+        float wrap = atan(lp.z, -lp.x - 0.09);
+        vec2 uvT = vec2(wrap * 0.68, (yn - 0.395) * 10.5) * s;
+        total = max(total, evalTattooMotif((motifPack >> 15) & 7, uvT) * fadeX * fadeY);
+    }
+    // 6: Left forearm / wrist (+X lower arm)
+    if ((zoneMask & 64) != 0 && lp.x > armX * 1.48 && yn > 0.47 && yn < 0.72) {
+        float fadeX = smoothstep(armX * 1.48, armX * 1.66, lp.x);
+        float fadeY = smoothstep(0.47, 0.51, yn) * (1.0 - smoothstep(0.68, 0.72, yn));
+        float wrap = atan(lp.z, max(lp.x - armX * 1.42, 0.01));
+        vec2 uvT = vec2(wrap * 0.85, (yn - 0.59) * 10.0) * s;
+        total = max(total, evalTattooMotif((motifPack >> 18) & 7, uvT) * fadeX * fadeY);
+    }
+    // 7: Collarbone linework (upper chest front)
+    if ((zoneMask & 128) != 0 && lp.z > 0.005 && ax < armX * 0.96 && yn > 0.775 && yn < 0.845) {
+        float fadeZ = smoothstep(0.005, 0.038, lp.z);
+        float fadeX = 1.0 - smoothstep(armX * 0.72, armX * 0.95, ax);
+        float fadeY = smoothstep(0.775, 0.79, yn) * (1.0 - smoothstep(0.83, 0.845, yn));
+        vec2 uvT = vec2(abs(lp.x) * 9.5, (yn - 0.81) * 18.0) * s;
+        total = max(total, evalTattooMotif((motifPack >> 21) & 7, uvT) * fadeZ * fadeX * fadeY);
+    }
+    return clamp(total, 0.0, 1.0);
 }
 
 vec3 neutralToneMap(vec3 color) {
@@ -639,19 +949,19 @@ vec3 evalHairLight(
 }
 
 vec3 evalStudioEnv(vec3 R, float rough, int matKind, vec3 keyDir, vec3 rimDir) {
-    vec3 baseGrad = mix(vec3(0.09, 0.09, 0.11), vec3(0.24, 0.26, 0.30), smoothstep(-0.7, 0.85, R.y));
+    vec3 baseGrad = mix(uEnvBot, uEnvTop, smoothstep(-0.7, 0.85, R.y));
     if (matKind == 1 || matKind == 2 || matKind == 3) {
         float softFill = 0.5 + 0.5 * dot(R, normalize(vec3(0.0, 0.85, 0.5)));
-        return baseGrad + vec3(0.05, 0.05, 0.06) * softFill;
+        return baseGrad + uSkyCol * (0.045 * softFill);
     }
     float expBroad = mix(24.0, 3.0, clamp(rough, 0.0, 1.0));
     float topSoftbox = pow(max(dot(R, normalize(vec3(0.0, 1.0, 0.22))), 1e-4), expBroad * 0.70);
     float keyPanel = pow(max(dot(R, keyDir), 1e-4), expBroad * 1.25);
     float rimPanel = pow(max(dot(R, rimDir), 1e-4), expBroad * 1.20);
     return baseGrad +
-        vec3(0.38, 0.39, 0.42) * topSoftbox +
-        vec3(0.45, 0.42, 0.38) * keyPanel +
-        vec3(0.22, 0.25, 0.32) * rimPanel;
+        uSkyCol * (0.34 * topSoftbox) +
+        uKeyCol * (0.18 * keyPanel) +
+        uRimCol * (0.26 * rimPanel);
 }
 
 void main() {
@@ -760,6 +1070,82 @@ void main() {
         }
         if (!gl_FrontFacing) m = max(m, uCcLining);
         diffuse.rgb = mix(diffuse.rgb, sampled.rgb * uSecondaryColor, clamp(m, 0.0, 1.0));
+
+        // Stackable 7-level Build My Look surface treatments (bitmask)
+        if (uTreatmentMask != 0) {
+            float tgMinY = uGarmentBounds.x;
+            float tgH = max(uGarmentBounds.y, 0.01);
+            float ty = clamp((vLocalPos.y - tgMinY) / tgH, 0.0, 1.0);
+            float tx = vLocalPos.x;
+            float tz = vLocalPos.z;
+            float hA = fract(sin(dot(vec2(tx * 37.3 + tz * 11.7, ty * 53.1), vec2(12.9898, 78.233))) * 43758.5453);
+            float hB = fract(sin(dot(vec2(floor(tx * 18.0), floor(ty * 22.0)), vec2(41.1, 29.7))) * 28413.21);
+            float hWave = 0.5 + 0.5 * sin(tx * 42.0 + sin(ty * 28.0) * 2.4) * cos(ty * 34.0 - tz * 22.0);
+
+            // Raw indigo (bit 8): deeper saturation & crisp dark weave
+            if ((uTreatmentMask & 256) != 0) {
+                diffuse.rgb = mix(diffuse.rgb, diffuse.rgb * vec3(0.54, 0.60, 0.78), 0.70);
+            }
+            // Faded wash (bit 1): vintage thigh/knee fade
+            if ((uTreatmentMask & 2) != 0) {
+                float kd = (ty - 0.48) * 3.8;
+                float td = (ty - 0.72) * 3.2;
+                float kneeFade = exp(-(kd * kd));
+                float thighFade = exp(-(td * td));
+                float f = clamp(0.18 + 0.42 * kneeFade + 0.28 * thighFade, 0.0, 0.72);
+                diffuse.rgb = mix(diffuse.rgb, diffuse.rgb * 1.45 + vec3(0.12, 0.14, 0.17), f * 0.65);
+            }
+            // Light distressing (bit 0): horizontal whiskers & subtle abrasion
+            if ((uTreatmentMask & 1) != 0) {
+                float wd = (ty - 0.68) * 5.0;
+                float whisker = smoothstep(0.66, 0.94, sin(ty * 110.0 + abs(tx) * 14.0)) *
+                    exp(-(wd * wd));
+                float scuff = smoothstep(0.62, 0.95, hA) * smoothstep(0.32, 0.65, ty) * 0.35;
+                diffuse.rgb = mix(diffuse.rgb, vec3(0.76, 0.78, 0.82), clamp(whisker * 0.45 + scuff, 0.0, 0.55));
+            }
+            // Acid wash (bit 2): high-contrast mottled marble bleach
+            if ((uTreatmentMask & 4) != 0) {
+                float marble = smoothstep(0.28, 0.78, hWave * 0.7 + hA * 0.3);
+                diffuse.rgb = mix(diffuse.rgb * 0.78, vec3(0.76, 0.82, 0.90), marble * 0.58);
+            }
+            // Patchwork (bit 3): multi-tone stitched rectangular denim panels
+            if ((uTreatmentMask & 8) != 0) {
+                float pTone = hB;
+                vec3 patchCol = (pTone < 0.33) ? diffuse.rgb * 0.62 : (pTone < 0.66 ? diffuse.rgb * 1.38 + vec3(0.05) : mix(diffuse.rgb, uSecondaryColor, 0.55));
+                float seamX = step(0.92, fract(tx * 18.0));
+                float seamY = step(0.92, fract(ty * 22.0));
+                diffuse.rgb = mix(diffuse.rgb, patchCol, 0.72);
+                diffuse.rgb = mix(diffuse.rgb, vec3(0.82, 0.74, 0.56), max(seamX, seamY) * 0.65);
+            }
+            // Embroidered (bit 4): crisp tonal gold/ivory accent linework bands
+            if ((uTreatmentMask & 16) != 0) {
+                float motifBand = (smoothstep(0.08, 0.11, ty) * (1.0 - smoothstep(0.16, 0.19, ty))) +
+                    (smoothstep(0.73, 0.76, ty) * (1.0 - smoothstep(0.81, 0.84, ty)));
+                float stitch = smoothstep(0.65, 0.95, sin(tx * 95.0) * sin(ty * 130.0));
+                diffuse.rgb = mix(diffuse.rgb, vec3(0.86, 0.73, 0.44), clamp(motifBand * stitch, 0.0, 0.9));
+            }
+            // Paint splatter (bit 5): scattered artistic paint droplets
+            if ((uTreatmentMask & 32) != 0) {
+                float dotMask = smoothstep(0.945, 0.985, fract(sin(dot(floor(vec2(tx * 72.0, ty * 72.0)), vec2(127.1, 311.7))) * 43758.5453));
+                vec3 splatCol = (hA > 0.62) ? vec3(0.92, 0.90, 0.84) : (hA > 0.30 ? vec3(0.82, 0.34, 0.24) : vec3(0.24, 0.52, 0.80));
+                diffuse.rgb = mix(diffuse.rgb, splatCol, dotMask * 0.92);
+            }
+            // Graphic (bit 6): editorial front chest/panel graphic block
+            if ((uTreatmentMask & 64) != 0) {
+                float inBox = step(abs(tx), 0.105) * step(0.56, ty) * step(ty, 0.76) * step(uGarmentBounds.w, tz);
+                float stripes = step(0.55, fract((ty - 0.56) * 26.0));
+                vec3 gfx = mix(vec3(0.94, 0.95, 0.97), uSecondaryColor, stripes);
+                diffuse.rgb = mix(diffuse.rgb, gfx, inBox * 0.88);
+            }
+            // Contrast stitch (bit 7): crisp double topstitching lines
+            if ((uTreatmentMask & 128) != 0) {
+                float hemLine = smoothstep(0.025, 0.032, ty) * (1.0 - smoothstep(0.038, 0.045, ty));
+                float waistLine = smoothstep(0.92, 0.93, ty) * (1.0 - smoothstep(0.94, 0.95, ty));
+                float sideLine = smoothstep(0.004, 0.009, abs(abs(tx) - uGarmentBounds.z * 0.88));
+                float dash = step(0.45, fract(ty * 90.0 + tx * 90.0));
+                diffuse.rgb = mix(diffuse.rgb, vec3(0.85, 0.66, 0.34), max(max(hemLine, waistLine), sideLine * 0.7) * dash * 0.95);
+            }
+        }
     }
 
     if (uAlphaMode == 1 && diffuse.a < uAlphaCutoff) {
@@ -773,6 +1159,9 @@ void main() {
 
     float poreCavity = 1.0;
     float poreRoughMult = 1.0;
+    float weaveCavity = 1.0;
+    float weaveRoughOverride = -1.0;
+    float weaveSheenBoost = 1.0;
 
     vec3 mapN = vec3(0.0, 0.0, 1.0);
     bool pertNormal = false;
@@ -801,6 +1190,105 @@ void main() {
         poreCavity = mix(1.0, cavRaw, 0.65 * distFade);
         poreRoughMult = mix(1.0, 0.88 + p1.a * 0.26, 0.75 * distFade + 0.25);
         pertNormal = true;
+    } else if (uMatKind == 3 && uHasWeaveTex == 1) {
+        // Tactile procedural fabric weaves (denim twill, ribbed knit, leather grain, linen, satin, corduroy, mesh)
+        float viewDist = length(vViewPos);
+        float distFade = 1.0 - smoothstep(0.45, 3.2, viewDist);
+        float repeat = (uFabricWeaveKind == 1) ? 18.0
+            : (uFabricWeaveKind == 2 ? 12.0
+            : (uFabricWeaveKind == 3 ? 11.0
+            : (uFabricWeaveKind == 4 ? 16.0
+            : (uFabricWeaveKind == 5 ? 24.0
+            : (uFabricWeaveKind == 6 ? 15.0
+            : (uFabricWeaveKind == 7 ? 20.0 : 19.0))))));
+        vec2 wUv = (length(vUv) > 1e-4) ? (vUv * repeat) : (vec2(vLocalPos.x * 1.15 + vLocalPos.z * 0.85, vLocalPos.y) * (repeat * 0.38));
+        vec2 wFw = fwidth(wUv);
+        float footprint = max(wFw.x, wFw.y) * 256.0;
+        float aaFade = 1.0 - smoothstep(0.85, 3.6, footprint);
+        float dOff = 1.0 / 256.0;
+
+        vec4 wc = texture(uWeaveTex, wUv);
+        vec4 wx = texture(uWeaveTex, wUv + vec2(dOff, 0.0));
+        vec4 wy = texture(uWeaveTex, wUv + vec2(0.0, dOff));
+
+        float hC;
+        float hX;
+        float hY;
+        float bumpGain = 1.0;
+        if (uFabricWeaveKind == 1) {
+            // Denim 3/1 diagonal twill
+            hC = wc.r; hX = wx.r; hY = wy.r;
+            bumpGain = 2.6;
+            weaveRoughOverride = 0.78 + (1.0 - hC) * 0.14;
+            weaveSheenBoost = 1.18;
+            weaveCavity = mix(0.80, 1.06, hC);
+        } else if (uFabricWeaveKind == 2) {
+            // Ribbed knit / wool
+            hC = wc.b; hX = wx.b; hY = wy.b;
+            bumpGain = 3.1;
+            weaveRoughOverride = 0.86 + (1.0 - hC) * 0.10;
+            weaveSheenBoost = 1.55;
+            weaveCavity = mix(0.74, 1.04, hC);
+        } else if (uFabricWeaveKind == 3) {
+            // Leather pebble grain
+            hC = wc.a; hX = wx.a; hY = wy.a;
+            bumpGain = 2.3;
+            weaveRoughOverride = 0.28 + (1.0 - hC) * 0.22;
+            weaveSheenBoost = 0.65;
+            weaveCavity = mix(0.86, 1.05, hC);
+        } else if (uFabricWeaveKind == 4) {
+            // Linen airy slub weave
+            hC = wc.g; hX = wx.g; hY = wy.g;
+            bumpGain = 2.2;
+            weaveRoughOverride = 0.80 + (1.0 - hC) * 0.12;
+            weaveSheenBoost = 1.05;
+            weaveCavity = mix(0.84, 1.04, hC);
+        } else if (uFabricWeaveKind == 5) {
+            // Satin / silk luminous micro-twill
+            hC = wc.r * 0.6 + wc.g * 0.4;
+            hX = wx.r * 0.6 + wx.g * 0.4;
+            hY = wy.r * 0.6 + wy.g * 0.4;
+            bumpGain = 0.85;
+            weaveRoughOverride = 0.22 + (1.0 - hC) * 0.10;
+            weaveSheenBoost = 1.85;
+            weaveCavity = mix(0.92, 1.05, hC);
+        } else if (uFabricWeaveKind == 6) {
+            // Corduroy vertical wales
+            float wale = 0.5 + 0.5 * cos(wUv.x * 12.56637);
+            float waleX = 0.5 + 0.5 * cos((wUv.x + dOff) * 12.56637);
+            hC = wale * 0.72 + wc.b * 0.28;
+            hX = waleX * 0.72 + wx.b * 0.28;
+            hY = wale * 0.72 + wy.b * 0.28;
+            bumpGain = 3.4;
+            weaveRoughOverride = 0.84 + (1.0 - hC) * 0.12;
+            weaveSheenBoost = 1.72;
+            weaveCavity = mix(0.72, 1.04, hC);
+        } else if (uFabricWeaveKind == 7) {
+            // Athletic mesh perforation
+            vec2 mg = abs(fract(wUv * 2.0) - 0.5);
+            float hole = smoothstep(0.16, 0.28, mg.x + mg.y);
+            hC = mix(wc.g * 0.4, 0.9, hole);
+            hX = mix(wx.g * 0.4, 0.9, hole);
+            hY = mix(wy.g * 0.4, 0.9, hole);
+            bumpGain = 2.0;
+            weaveRoughOverride = 0.68 + (1.0 - hole) * 0.22;
+            weaveSheenBoost = 0.95;
+            weaveCavity = mix(0.58, 1.04, hole);
+        } else {
+            // Plain cotton jersey
+            hC = wc.g; hX = wx.g; hY = wy.g;
+            bumpGain = 1.45;
+            weaveRoughOverride = 0.78 + (1.0 - hC) * 0.10;
+            weaveSheenBoost = 1.08;
+            weaveCavity = mix(0.88, 1.03, hC);
+        }
+
+        float wWeight = distFade * aaFade;
+        vec2 slope = vec2(hC - hX, hC - hY) * (bumpGain * 3.8 * wWeight);
+        mapN.xy += clamp(slope, vec2(-0.72), vec2(0.72));
+        mapN.z = max(mapN.z, 0.35);
+        weaveCavity = mix(1.0, weaveCavity, 0.78 * distFade + 0.12);
+        pertNormal = true;
     }
     mat3 tbn = cotangentFrame(N, vWorldPos, vUv);
     if (pertNormal) {
@@ -815,11 +1303,16 @@ void main() {
         float rootRough = mix(0.42, 0.52, hairIdNoise);
         float tipRough = mix(0.60, 0.78, hairIdNoise);
         rough = isScalpCap ? 0.84 : clamp(mix(rootRough, tipRough, rootGrad), 0.38, 0.84);
+    } else if (uMatKind == 3 && weaveRoughOverride > 0.0) {
+        rough = clamp(weaveRoughOverride, 0.16, 0.96);
     }
 
-    float f0Val = (uMatKind == 1) ? 0.022 : (uMatKind == 2 ? 0.022 : 0.04);
+    float f0Val = (uMatKind == 1) ? 0.022 : (uMatKind == 2 ? 0.022 : (uMatKind == 3 && uFabricWeaveKind == 3 ? 0.048 : 0.04));
     vec3 F0 = mix(vec3(f0Val), diffuse.rgb, uMetalness);
     vec3 diffuseCol = diffuse.rgb * (1.0 - uMetalness);
+    if (uMatKind == 3) {
+        diffuseCol *= weaveCavity;
+    }
 
     if (uMatKind == 1) {
         float mottle = sin(vUv.x * 47.0 + sin(vUv.y * 31.0)) * cos(vUv.y * 53.0 + vLocalPos.x * 18.0);
@@ -827,6 +1320,19 @@ void main() {
         float skinLuma = dot(diffuseCol, vec3(0.299, 0.587, 0.114));
         float flushStrength = clamp(vascularRegion, 0.0, 1.0) * (0.04 + 0.03 * smoothstep(0.06, 0.45, skinLuma));
         diffuseCol *= mix(vec3(1.0), vec3(1.05, 0.94, 0.91), flushStrength);
+
+        // Dermis-layer multi-zone tattoos (blended beneath pores, SSS, specular & vellus sheen)
+        if (uTattooZoneMask != 0) {
+            float inkMask = evalBodyTattooInk(vLocalPos, uTattooZoneMask, uTattooMotifPack, uTattooScale, uBodyMetrics);
+            if (inkMask > 0.005) {
+                float inkAlpha = clamp(inkMask * uTattooInk.a, 0.0, 0.92);
+                // Real settled ink sits inside the dermis and subtly inherits skin warmth
+                vec3 dermisInk = mix(uTattooInk.rgb, uTattooInk.rgb * (diffuseCol * 1.65 + vec3(0.24, 0.28, 0.34)), 0.32);
+                diffuseCol = mix(diffuseCol, dermisInk, inkAlpha);
+                rough = mix(rough, clamp(rough + 0.03, 0.50, 0.80), inkAlpha * 0.5);
+            }
+        }
+
         diffuseCol *= mix(vec3(0.87, 0.78, 0.74), vec3(1.0), poreCavity);
 
         if (uScalpFade.x > 0.01) {
@@ -846,12 +1352,12 @@ void main() {
         }
     }
 
-    vec3 keyDir = normalize(vec3(1.8, 2.8, 3.2));
-    vec3 keyCol = vec3(1.0, 0.955, 0.905) * 2.08;
-    vec3 fillDir = normalize(vec3(-2.4, 0.5, 2.2));
-    vec3 fillCol = vec3(0.76, 0.84, 1.0) * 0.36;
-    vec3 rimDir = normalize(vec3(-2.2, 2.4, -2.8));
-    vec3 rimCol = vec3(0.86, 0.91, 1.0) * 0.72;
+    vec3 keyDir = normalize(uKeyDir);
+    vec3 keyCol = uKeyCol;
+    vec3 fillDir = normalize(uFillDir);
+    vec3 fillCol = uFillCol;
+    vec3 rimDir = normalize(uRimDir);
+    vec3 rimCol = uRimCol;
 
     float sssOn = (uMatKind == 1) ? uCcSSS : 0.0;
     vec3 wrapV = vec3(0.22, 0.09, 0.035) * uCcSSS;
@@ -889,9 +1395,7 @@ void main() {
     }
 
     float hemi = 0.5 + 0.5 * N.y;
-    vec3 skyCol = vec3(0.96, 0.97, 1.0);
-    vec3 gndCol = vec3(0.25, 0.24, 0.29);
-    vec3 hemiIrr = mix(gndCol, skyCol, hemi) * 0.74;
+    vec3 hemiIrr = mix(uGndCol, uSkyCol, hemi) * 0.74;
     if (uMatKind == 1) {
         hemiIrr *= mix(0.84, 1.0, hemi) * mix(0.82, 1.0, poreCavity);
     }
@@ -908,8 +1412,20 @@ void main() {
         float lightVis = 0.18 + 0.68 * clamp(dot(N, keyDir) * 0.5 + 0.55, 0.0, 1.0) +
             0.35 * max(dot(N, rimDir), 0.0);
         float rimSheen = pow(max(1.0 - ndv, 1e-4), 5.0) * 0.042 * lightVis;
-        vec3 vellusTint = mix(diffuseCol * 1.35 + vec3(0.10, 0.08, 0.06), vec3(0.95, 0.86, 0.78), 0.22);
+        vec3 vellusTint = mix(diffuseCol * 1.35 + vec3(0.10, 0.08, 0.06), uSkyCol * 0.92, 0.24);
         lo += vellusTint * rimSheen;
+    } else if (uMatKind == 3) {
+        // Tactile microfiber / satin grazing sheen modulated by active weave type and stage mood rim
+        float sheenMask = pow(max(1.0 - ndv, 1e-4), (uFabricWeaveKind == 5 ? 2.8 : 3.6));
+        float sheenAmt = mix(0.24, 0.08, clamp(rough, 0.12, 0.95)) * weaveSheenBoost;
+        float rimWrap = 0.32 + 0.68 * max(dot(N, rimDir) * 0.5 + 0.5, 0.0);
+        vec3 sheenTint = mix(diffuseCol * 1.15 + vec3(0.06), uRimCol * 0.45 + vec3(0.4), 0.36);
+        lo += sheenTint * (sheenMask * sheenAmt * rimWrap);
+        if (uSelectHighlight > 0.5) {
+            float selRim = pow(max(1.0 - ndv, 1e-4), 2.35);
+            vec3 selAccent = vec3(0.95, 0.90, 0.80);
+            lo += selAccent * (selRim * 0.36 + 0.025) + diffuseCol * 0.045;
+        }
     }
 
     float outAlpha = (uAlphaMode == 2 || uHairPass == 2) ? diffuse.a : 1.0;
@@ -919,12 +1435,53 @@ void main() {
         vec3 vn = normalize((uView * vec4(N, 0.0)).xyz);
         vec3 rr = reflect(-vv, vn);
         float catchSp = pow(max(dot(rr, uCcCatchDir), 1e-4), 350.0) * uCcCatch;
-        lo += vec3(catchSp);
+        lo += uKeyCol * (0.48 * catchSp);
         outAlpha = max(diffuse.a, catchSp);
     }
 
-    vec3 mapped = neutralToneMap(max(lo, vec3(0.0)));
+    vec3 exposed = max(lo * uExposure, vec3(0.0));
+    vec3 mapped = neutralToneMap(exposed);
     fragColor = vec4(linearToSrgb(mapped), outAlpha);
+}
+""".trimIndent()
+
+    val BACKDROP_VERTEX_SHADER = """#version 300 es
+precision highp float;
+layout(location = 0) in vec2 aPos;
+out vec2 vUv;
+void main() {
+    vUv = aPos * 0.5 + 0.5;
+    gl_Position = vec4(aPos, 0.999, 1.0);
+}
+""".trimIndent()
+
+    val BACKDROP_FRAGMENT_SHADER = """#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform vec3 uBgTop;
+uniform vec3 uBgMid;
+uniform vec3 uBgBot;
+uniform vec3 uGlowCol;
+out vec4 fragColor;
+
+void main() {
+    float y = clamp(vUv.y, 0.0, 1.0);
+    vec3 col = (y > 0.45)
+        ? mix(uBgMid, uBgTop, smoothstep(0.45, 1.0, y))
+        : mix(uBgBot, uBgMid, smoothstep(0.0, 0.45, y));
+
+    // Soft studio spotlight halo behind avatar torso/head
+    vec2 center = vUv - vec2(0.5, 0.56);
+    center.x *= 0.82;
+    float halo = exp(-dot(center, center) * 6.5);
+    col += uGlowCol * halo * 0.55;
+
+    // Subtle edge vignette for depth
+    vec2 vig = vUv - vec2(0.5);
+    col *= clamp(1.0 - dot(vig, vig) * 0.48, 0.58, 1.0);
+
+    vec3 srgb = mix(col * 12.92, 1.055 * pow(max(col, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), col));
+    fragColor = vec4(srgb, 1.0);
 }
 """.trimIndent()
 
@@ -943,19 +1500,23 @@ void main() {
 precision highp float;
 in vec3 vWorldPos;
 uniform vec2 uCharXZ;
+uniform vec3 uFloorCol;
+uniform vec3 uGridCol;
+uniform vec3 uGridAccentCol;
+uniform vec3 uGlowCol;
+uniform float uShadowStrength;
 out vec4 fragColor;
 
 void main() {
     vec2 p = vWorldPos.xz;
-    // Grid: 4x4 metres, 16 divisions -> 0.25m step
     float halfExtent = 2.0;
-    vec3 bg = vec3(0.0045, 0.0052, 0.0095);
 
-    // Subtle soft contact shadow disc beneath character root
+    // Soft contact shadow disc + mood-tinted rim pool beneath character
     float dRoot = length(p - uCharXZ);
-    float shadow = 1.0 - 0.36 * exp(-(dRoot * dRoot) / 0.14);
+    float shadow = 1.0 - uShadowStrength * exp(-(dRoot * dRoot) / 0.14);
+    float glow = exp(-(dRoot * dRoot) / 1.35) * 0.42;
 
-    vec3 outCol = bg * shadow;
+    vec3 outCol = uFloorCol * shadow + uGlowCol * glow;
 
     if (abs(p.x) <= halfExtent && abs(p.y) <= halfExtent) {
         vec2 coord = p / 0.25;
@@ -964,13 +1525,15 @@ void main() {
         float gridAlpha = 1.0 - min(line, 1.0);
 
         bool isCenter = abs(p.x) < 0.015 || abs(p.y) < 0.015;
-        vec3 gridCol = isCenter ? vec3(0.095, 0.055, 0.17) : vec3(0.025, 0.028, 0.048);
-        float edgeFade = 1.0 - smoothstep(1.55, 2.0, max(abs(p.x), abs(p.y)));
-        outCol = mix(outCol, gridCol, gridAlpha * edgeFade * 0.85);
+        vec3 gCol = isCenter ? uGridAccentCol : uGridCol;
+        float edgeFade = 1.0 - smoothstep(1.45, 2.0, max(abs(p.x), abs(p.y)));
+        outCol = mix(outCol, gCol, gridAlpha * edgeFade * 0.85);
     }
 
+    // Fade outer edge smoothly into background mood gradient
+    float outerFade = 1.0 - smoothstep(1.85, 2.95, length(p));
     vec3 srgb = mix(outCol * 12.92, 1.055 * pow(max(outCol, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), outCol));
-    fragColor = vec4(srgb, 1.0);
+    fragColor = vec4(srgb, clamp(outerFade, 0.0, 1.0));
 }
 """.trimIndent()
 }

@@ -117,7 +117,9 @@ class CoreModelsTest {
     @Test
     fun allClipsProduceFinitePosesAndNonPenetratingFeet() {
         val expectedClips = setOf(
-            "idle", "walk", "run", "idle_look", "idle_breathe", "idle_fidget",
+            "idle", "pose_lookbook", "pose_contrapposto", "pose_power_stance",
+            "pose_hands_hips", "pose_casual_lean", "pose_turn_look",
+            "walk", "run", "idle_look", "idle_breathe", "idle_fidget",
             "walk_back", "strafe_left", "strafe_right", "jump", "fall", "land"
         )
         assertEquals(expectedClips, Clips.CLIPS.keys)

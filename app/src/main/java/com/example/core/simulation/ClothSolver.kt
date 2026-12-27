@@ -79,6 +79,8 @@ class ClothSolver(
     private val normalSign: FloatArray = FloatArray(sim.count) { 1f }
 ) {
     companion object {
+        private val EMPTY_FLOATS = FloatArray(0)
+
         fun limitSlackOf(prm: ClothParams, pin: Float): Float {
             val lp = prm.limitSlackPinned ?: return prm.limitSlack
             return prm.limitSlack + (lp - prm.limitSlack) * pin.coerceIn(0f, 1f)
@@ -430,27 +432,53 @@ class ClothSolver(
         val th = params.thickness.toDouble()
         for (i in 0 until n) {
             ncand[i] = 0
-            if (w[i] == 0f) continue
+            if (w[i] == 0f || kCount == 0) continue
             val o = 3 * i
-            val px = x[o].toDouble(); val py = x[o + 1].toDouble(); val pz = x[o + 2].toDouble()
-            val reach = 0.12 + hypot(hypot(v[o].toDouble(), v[o + 1].toDouble()), v[o + 2].toDouble()) * dt
+            val px = x[o].toDouble()
+            val py = x[o + 1].toDouble()
+            val pz = x[o + 2].toDouble()
+            val vx = v[o].toDouble()
+            val vy = v[o + 1].toDouble()
+            val vz = v[o + 2].toDouble()
+            val reach = 0.12 + sqrt(vx * vx + vy * vy + vz * vz) * dt
+            val basePad = th + reach
+            val rowOff = i * maxC
+            var count = 0
             for (k in 0 until kCount) {
-                if (ncand[i] >= maxC) break
+                if (count >= maxC) break
                 val c = 7 * k
-                val abx = (caps[c + 3] - caps[c]).toDouble()
-                val aby = (caps[c + 4] - caps[c + 1]).toDouble()
-                val abz = (caps[c + 5] - caps[c + 2]).toDouble()
+                val ax = caps[c].toDouble()
+                val ay = caps[c + 1].toDouble()
+                val az = caps[c + 2].toDouble()
+                val bx = caps[c + 3].toDouble()
+                val by = caps[c + 4].toDouble()
+                val bz = caps[c + 5].toDouble()
+                val r = caps[c + 6].toDouble() + basePad
+                // Fast capsule AABB reject before projection math
+                val minX = if (ax < bx) ax else bx
+                val maxX = if (ax > bx) ax else bx
+                if (px < minX - r || px > maxX + r) continue
+                val minY = if (ay < by) ay else by
+                val maxY = if (ay > by) ay else by
+                if (py < minY - r || py > maxY + r) continue
+                val minZ = if (az < bz) az else bz
+                val maxZ = if (az > bz) az else bz
+                if (pz < minZ - r || pz > maxZ + r) continue
+
+                val abx = bx - ax
+                val aby = by - ay
+                val abz = bz - az
                 val l2 = abx * abx + aby * aby + abz * abz
-                var t = if (l2 > 1e-12) ((px - caps[c]) * abx + (py - caps[c + 1]) * aby + (pz - caps[c + 2]) * abz) / l2 else 0.0
-                t = t.coerceIn(0.0, 1.0)
-                val dx = px - caps[c] - t * abx
-                val dy = py - caps[c + 1] - t * aby
-                val dz = pz - caps[c + 2] - t * abz
-                val r = caps[c + 6] + th + reach
+                var t = if (l2 > 1e-12) ((px - ax) * abx + (py - ay) * aby + (pz - az) * abz) / l2 else 0.0
+                if (t < 0.0) t = 0.0 else if (t > 1.0) t = 1.0
+                val dx = px - ax - t * abx
+                val dy = py - ay - t * aby
+                val dz = pz - az - t * abz
                 if (dx * dx + dy * dy + dz * dz < r * r) {
-                    cand[i * maxC + ncand[i]++] = k
+                    cand[rowOff + count++] = k
                 }
             }
+            ncand[i] = count
         }
     }
 
@@ -537,8 +565,12 @@ class ClothSolver(
             val wi = w[i].toDouble()
             if (wi == 0.0) continue
             val o = 3 * i
-            val px = x[o].toDouble(); val py = x[o + 1].toDouble(); val pz = x[o + 2].toDouble()
-            val rx0 = restPos[o].toDouble(); val ry0 = restPos[o + 1].toDouble(); val rz0 = restPos[o + 2].toDouble()
+            var px = x[o].toDouble()
+            var py = x[o + 1].toDouble()
+            var pz = x[o + 2].toDouble()
+            val rx0 = restPos[o].toDouble()
+            val ry0 = restPos[o + 1].toDouble()
+            val rz0 = restPos[o + 2].toDouble()
             val cx = floor(px / cell).toInt()
             val cy = floor(py / cell).toInt()
             val cz = floor(pz / cell).toInt()
@@ -554,9 +586,9 @@ class ClothSolver(
                                 val wSum = wi + wj
                                 if (wSum > 0.0) {
                                     val jo = 3 * j
-                                    val dx = x[o] - x[jo].toDouble()
-                                    val dy = x[o + 1] - x[jo + 1].toDouble()
-                                    val dz = x[o + 2] - x[jo + 2].toDouble()
+                                    val dx = px - x[jo].toDouble()
+                                    val dy = py - x[jo + 1].toDouble()
+                                    val dz = pz - x[jo + 2].toDouble()
                                     val d2 = dx * dx + dy * dy + dz * dz
                                     if (d2 in 1e-12..r2) {
                                         val rdx = rx0 - restPos[jo]
@@ -565,12 +597,14 @@ class ClothSolver(
                                         if (rdx * rdx + rdy * rdy + rdz * rdz > restSkip2) {
                                             val d = sqrt(d2)
                                             val corr = (rSelf - d) / wSum / d * 0.55
-                                            x[o] = (x[o] + wi * corr * dx).toFloat()
-                                            x[o + 1] = (x[o + 1] + wi * corr * dy).toFloat()
-                                            x[o + 2] = (x[o + 2] + wi * corr * dz).toFloat()
-                                            x[jo] = (x[jo] - wj * corr * dx).toFloat()
-                                            x[jo + 1] = (x[jo + 1] - wj * corr * dy).toFloat()
-                                            x[jo + 2] = (x[jo + 2] - wj * corr * dz).toFloat()
+                                            val corrI = wi * corr
+                                            val corrJ = wj * corr
+                                            px += corrI * dx
+                                            py += corrI * dy
+                                            pz += corrI * dz
+                                            x[jo] = (x[jo] - corrJ * dx).toFloat()
+                                            x[jo + 1] = (x[jo + 1] - corrJ * dy).toFloat()
+                                            x[jo + 2] = (x[jo + 2] - corrJ * dz).toFloat()
                                         }
                                     }
                                 }
@@ -580,6 +614,9 @@ class ClothSolver(
                     }
                 }
             }
+            x[o] = px.toFloat()
+            x[o + 1] = py.toFloat()
+            x[o + 2] = pz.toFloat()
         }
     }
 
@@ -613,7 +650,7 @@ class ClothSolver(
         for (j in f.caps.indices) {
             capVel[j] = ((f.caps[j] - prevCaps[j]) / dt).toFloat()
         }
-        candidates(if (params.collide) f.caps else FloatArray(0), dt)
+        candidates(if (params.collide) f.caps else EMPTY_FLOATS, dt)
         ClothSkin.triNormals(nrm, x, sim.tris)
         val lyData = if (f.layer != null && f.layer.isNotEmpty() && params.collide) f.layer else null
         if (lyData != null) {

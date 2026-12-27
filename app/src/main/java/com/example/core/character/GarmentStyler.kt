@@ -35,7 +35,9 @@ data class StyledPrimitiveResult(
     val patternScale: Float,
     val cropCutY: Float?,
     val sleeveCutX: Float?,
-    val hasNeckCut: Boolean
+    val hasNeckCut: Boolean,
+    val treatmentMask: Int = 0,
+    val exposeBodyUnderCutout: Boolean = false
 )
 
 object GarmentStyler {
@@ -285,6 +287,18 @@ object GarmentStyler {
             abs(spec.fitEase) < 1e-3f &&
             spec.necklineDepth < 1e-3f &&
             abs(spec.hemFlare) < 1e-3f &&
+            abs(spec.thighScale) < 1e-3f &&
+            abs(spec.kneeScale) < 1e-3f &&
+            abs(spec.ankleScale) < 1e-3f &&
+            abs(spec.riseDelta) < 1e-3f &&
+            abs(spec.stackAmt) < 1e-3f &&
+            abs(spec.pocketBulge) < 1e-3f &&
+            abs(spec.pleatAmt) < 1e-3f &&
+            spec.treatments.isEmpty() &&
+            spec.fitMode.equals("normal", ignoreCase = true) &&
+            abs(spec.shoeSize) < 1e-3f &&
+            (spec.shoeWidth.isBlank() || spec.shoeWidth.equals("standard", ignoreCase = true)) &&
+            (spec.shoeSoleVariant.isBlank() || spec.shoeSoleVariant.equals("standard", ignoreCase = true)) &&
             (spec.pattern == "solid" || spec.pattern.isBlank())
     }
 
@@ -303,6 +317,14 @@ object GarmentStyler {
         val vertCount = base.positions.size / 3
         val drop = BooleanArray(vertCount)
 
+        val treatmentMask = CatalogueHierarchy.treatmentBitmask(spec.treatments)
+        val hasRippedKnees = "ripped_knees" in spec.treatments
+        val hasHeavyDistress = "heavily_distressed" in spec.treatments
+        val hasRawHem = "raw_hem" in spec.treatments
+        val hasSlitHem = "slit_hem" in spec.treatments
+        val hasCutoutDetail = "cutout_detail" in spec.treatments
+        val hasAnyPhysicalCutout = hasRippedKnees || hasHeavyDistress || hasRawHem || hasSlitHem || hasCutoutDetail || spec.riseDelta < -0.02f
+
         if (isNeutral(spec)) {
             return StyledPrimitiveResult(
                 primitive = base,
@@ -312,7 +334,9 @@ object GarmentStyler {
                 patternScale = spec.patternScale.coerceIn(2f, 40f),
                 cropCutY = null,
                 sleeveCutX = null,
-                hasNeckCut = false
+                hasNeckCut = false,
+                treatmentMask = treatmentMask,
+                exposeBodyUnderCutout = false
             )
         }
 
@@ -354,11 +378,13 @@ object GarmentStyler {
             else -> spec.hemLength
         }.coerceIn(-0.45f, 0.30f)
 
-        // Never shrink meshes tightly into the underlying body skin
+        // Never blindly shrink meshes uniformly into the underlying body skin;
+        // true Tight mode is performed via BodyFitDeformer against the actual avatar body surface.
+        val isTightMode = spec.fitMode.equals("tight", ignoreCase = true)
         val fitEase = when (spec.cut) {
-            "oversized" -> max(spec.fitEase, 0.25f)
+            "oversized" -> if (isTightMode) 0f else max(spec.fitEase, 0.25f)
             else -> spec.fitEase
-        }.coerceIn(0f, 0.40f)
+        }.coerceIn(0f, 0.50f)
 
         val neckDepth = when (spec.cut) {
             "vneck" -> max(spec.necklineDepth, 0.72f)
@@ -407,7 +433,7 @@ object GarmentStyler {
                 drop[v] = true
             }
 
-            // 2. Fit / ease inflation strictly outward along normals
+            // 2. Fit / ease inflation strictly outward along normals (Loose / roomy cuts)
             if (fitEase > 1e-4f) {
                 val neckFade = (1f - ((yNorm - 0.86f) / 0.14f).coerceIn(0f, 1f))
                 val amt = fitEase * 0.032f * (0.25f + 0.75f * neckFade)
@@ -541,6 +567,162 @@ object GarmentStyler {
                 }
             }
 
+            // 6. Real 3D bottom/jeans silhouette sculpting (all 20 cuts: leg width, flare, taper, rise, stack, pocket, pleats)
+            val isBottomMesh = !bounds.hasSleeves && bounds.minY < 0.72f && bounds.maxY < 1.25f
+            if (isBottomMesh) {
+                val isTwoLegged = bounds.minY < 0.35f
+                val legCenterX = if (isTwoLegged) (if (x >= 0f) 0.095f else -0.095f) else 0f
+                val dx = x - legCenterX
+                val dz = z - cz
+
+                // Smooth continuous ankle -> knee -> thigh radial leg shaping around EACH leg axis
+                // Knot positions: ankle = 0.0, knee = 0.44, thigh = 0.76
+                val radialDelta = when {
+                    yNorm <= 0.44f -> {
+                        val u = (yNorm / 0.44f).coerceIn(0f, 1f)
+                        val sm = u * u * (3f - 2f * u)
+                        spec.ankleScale + (spec.kneeScale - spec.ankleScale) * sm
+                    }
+                    yNorm <= 0.76f -> {
+                        val u = ((yNorm - 0.44f) / 0.32f).coerceIn(0f, 1f)
+                        val sm = u * u * (3f - 2f * u)
+                        spec.kneeScale + (spec.thighScale - spec.kneeScale) * sm
+                    }
+                    else -> {
+                        val fade = 1f - ((yNorm - 0.76f) / 0.24f).coerceIn(0f, 1f)
+                        spec.thighScale * fade
+                    }
+                }
+                if (abs(radialDelta) > 1e-4f) {
+                    val s = (radialDelta * 0.76f).coerceIn(-0.20f, 0.44f)
+                    x = legCenterX + dx * (1f + s)
+                    z = cz + dz * (1f + s)
+                    // Keep subtle skin clearance so slim/skinny cuts hug closely without clipping leg skin
+                    if (s < 0f) {
+                        x += nx * 0.0012f
+                        z += nz * 0.0012f
+                    }
+                }
+
+                // Rise adjustment (High-rise / Mid-rise / Low-rise)
+                if (abs(spec.riseDelta) > 1e-3f && yNorm > 0.76f) {
+                    val ru = ((yNorm - 0.76f) / 0.24f).coerceIn(0f, 1f)
+                    if (spec.riseDelta > 0f) {
+                        y += spec.riseDelta * ru * ru
+                        z += nz * 0.003f * ru
+                    } else if (y > bounds.minY + h * (1f + spec.riseDelta * 1.45f)) {
+                        drop[v] = true
+                    }
+                }
+
+                // Stacked ankle accordion gathering
+                if (spec.stackAmt > 0.02f && yNorm < 0.30f) {
+                    val su = (1f - yNorm / 0.30f)
+                    val wave = kotlin.math.sin(yNorm * 68.0).toFloat() * 0.011f * spec.stackAmt * su
+                    x += nx * (wave + 0.008f * spec.stackAmt * su * su)
+                    z += nz * (wave + 0.008f * spec.stackAmt * su * su)
+                    y -= 0.022f * spec.stackAmt * su
+                }
+
+                // Carpenter / Cargo outer-thigh utility pocket bulge
+                if (spec.pocketBulge > 0.02f && yNorm in 0.46f..0.72f && abs(x) > abs(legCenterX) + 0.032f) {
+                    val pu = (1f - abs(yNorm - 0.59f) / 0.13f).coerceIn(0f, 1f)
+                    val pAmt = 0.016f * spec.pocketBulge * pu
+                    x += nx * pAmt
+                    z += nz * pAmt * 0.65f
+                }
+
+                // Front tailoring pleats (Pleated jeans / trousers / skirts)
+                if (spec.pleatAmt > 0.02f && yNorm in 0.42f..0.90f && z > cz) {
+                    val plFade = (1f - abs(yNorm - 0.68f) / 0.26f).coerceIn(0f, 1f)
+                    val rib = kotlin.math.sin(dx * 115.0).toFloat() * 0.009f * spec.pleatAmt * plFade
+                    z += rib
+                }
+            }
+
+            // 7. PHYSICAL GEOMETRY CUT-OUTS (Ripped knees, heavy distress, raw hem, side slit, waist cutout)
+            // Organic deterministic noise so tears look genuinely frayed & asymmetrical, never flat texture stamps.
+            val tearHash = kotlin.math.abs(kotlin.math.sin((x * 57.3 + y * 91.7 + z * 23.1).toDouble())).toFloat()
+            val frontFace = z > cz + 0.01f
+            if (isBottomMesh && frontFace) {
+                val legDist = if (bounds.minY < 0.35f) abs(abs(x) - 0.095f) else abs(x)
+                // Ripped knees: jagged horizontal slashes revealing real 3D skin on BOTH knees
+                if (hasRippedKnees || hasHeavyDistress) {
+                    val kneeBand = yNorm in 0.41f..0.52f && legDist < 0.072f
+                    val kneeCut = kneeBand && (tearHash > 0.34f || yNorm in 0.445f..0.485f)
+                    if (kneeCut) {
+                        drop[v] = true
+                    } else if (yNorm in 0.39f..0.54f && legDist < 0.088f) {
+                        // Subtle frayed edge lift off the skin
+                        z += nz * 0.005f
+                        x += nx * 0.004f
+                    }
+                }
+                // Heavily distressed: additional upper thigh and shin slash openings
+                if (hasHeavyDistress) {
+                    val thighTear = yNorm in 0.60f..0.72f && legDist < 0.068f && tearHash > 0.42f
+                    val shinTear = yNorm in 0.22f..0.33f && legDist < 0.062f && tearHash > 0.48f
+                    if (thighTear || shinTear) drop[v] = true
+                }
+            }
+            if (hasRawHem && yNorm < 0.055f && tearHash > 0.56f) {
+                drop[v] = true
+            }
+            if (hasSlitHem && yNorm < 0.22f && abs(x) > maxAbsX * 0.78f && abs(z - cz) < zHalf * 0.42f) {
+                drop[v] = true
+            }
+            if (hasCutoutDetail && !isBottomMesh && !isSleeveVert && frontFace) {
+                val inWaistWindow = yNorm in 0.26f..0.40f && abs(x) < torsoHW * 0.36f
+                if (inWaistWindow) drop[v] = true
+            }
+
+            // 8. FOOTWEAR 3D SIZING, WIDTH & SOLE PROFILE (anchored at sole minY per foot)
+            val isFootwearMesh = minY < 0.08f && (bounds.maxY - minY) < 0.46f
+            val hasFootwearAdjust = isFootwearMesh && (
+                abs(spec.shoeSize) >= 1e-3f ||
+                    !spec.shoeWidth.equals("standard", ignoreCase = true) ||
+                    !spec.shoeSoleVariant.equals("standard", ignoreCase = true)
+                )
+            if (hasFootwearAdjust) {
+                val sideSign = if (x >= 0f) 1f else -1f
+                // Compute approximate per-foot rest anchor on first pass (cheap constant estimate from bounds)
+                val footCenterX = sideSign * (maxAbsX * 0.56f).coerceAtLeast(0.06f)
+                val footCenterZ = cz
+                val sizeScale = (1f + spec.shoeSize.coerceIn(-0.08f, 0.12f))
+                val widthMult = when (spec.shoeWidth.lowercase()) {
+                    "narrow" -> 0.90f
+                    "wide" -> 1.12f
+                    else -> 1.0f
+                }
+                val soleYNorm = ((y - minY) / h).coerceIn(0f, 1f)
+                var soleThicknessMult = 1f
+                var soleFlare = 1f
+                when (spec.shoeSoleVariant.lowercase()) {
+                    "chunky" -> {
+                        if (soleYNorm < 0.28f) {
+                            val t = 1f - (soleYNorm / 0.28f)
+                            soleThicknessMult = 1f + 0.34f * t
+                            soleFlare = 1f + 0.085f * t * t
+                        }
+                    }
+                    "low_profile" -> {
+                        if (soleYNorm < 0.26f) {
+                            val t = 1f - (soleYNorm / 0.26f)
+                            soleThicknessMult = 1f - 0.18f * t
+                            soleFlare = 1f - 0.025f * t
+                        }
+                    }
+                }
+                val relX = x - footCenterX
+                val relY = y - minY
+                val relZ = z - footCenterZ
+                x = footCenterX + relX * sizeScale * widthMult * soleFlare
+                // Scale sole Y softly while keeping minY pinned on the floor
+                val scaledY = relY * sizeScale * (if (soleYNorm < 0.28f) soleThicknessMult else 1f)
+                y = minY + scaledY
+                z = footCenterZ + relZ * sizeScale * (if (soleYNorm < 0.28f) (1f + (soleFlare - 1f) * 0.7f) else 1f)
+            }
+
             pos[o] = x
             pos[o + 1] = y
             pos[o + 2] = z
@@ -562,7 +744,9 @@ object GarmentStyler {
             patternScale = spec.patternScale.coerceIn(2f, 40f),
             cropCutY = cropCutY,
             sleeveCutX = sleeveCutX,
-            hasNeckCut = hasNeckCut
+            hasNeckCut = hasNeckCut,
+            treatmentMask = treatmentMask,
+            exposeBodyUnderCutout = hasAnyPhysicalCutout
         )
     }
 

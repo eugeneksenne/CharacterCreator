@@ -8,11 +8,12 @@ import android.opengl.EGLConfig
 import android.opengl.EGLContext
 import android.opengl.EGLDisplay
 import android.opengl.EGLSurface
+import android.os.Process
 import android.util.Log
 import android.view.MotionEvent
 import android.view.TextureView
 import com.example.core.simulation.ClothInteractionMode
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 import kotlin.math.hypot
@@ -29,13 +30,15 @@ import kotlin.math.hypot
 class CharacterGlSurfaceView(
     context: Context,
     private val scene: CharacterScene,
-    private val onStatsUpdate: (() -> Unit)? = null
+    private val onStatsUpdate: (() -> Unit)? = null,
+    private val onGarmentPicked: ((String?) -> Unit)? = null
 ) : TextureView(context), TextureView.SurfaceTextureListener {
 
     var preserveEGLContextOnPause: Boolean = true
 
     private var renderer: CharacterGlRenderer? = null
     private var renderThread: GlRenderThread? = null
+    private var pendingStartRunnable: Runnable? = null
     private var externallyPaused: Boolean = false
 
     private var lastX0 = 0f
@@ -64,14 +67,30 @@ class CharacterGlSurfaceView(
         renderThread?.setPaused(false)
     }
 
+    fun captureSnapshot(onCaptured: (android.graphics.Bitmap) -> Unit) {
+        renderer?.requestSnapshot(onCaptured)
+    }
+
     override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
         stopRenderThread()
-        val r = CharacterGlRenderer(scene, onStatsUpdate)
-        renderer = r
-        val t = GlRenderThread(surface, width.coerceAtLeast(1), height.coerceAtLeast(1), r)
-        t.setPaused(externallyPaused)
-        renderThread = t
-        t.start()
+        val startW = width.coerceAtLeast(1)
+        val startH = height.coerceAtLeast(1)
+        // Defer EGL context creation and GLSL compilation until after HWUI commits the first
+        // window sync frame so WMS/VRI SurfaceSyncGroup never stalls during Activity launch.
+        val runnable = Runnable {
+            pendingStartRunnable = null
+            if (!isAvailable || surfaceTexture !== surface) return@Runnable
+            val r = CharacterGlRenderer(scene, onStatsUpdate)
+            renderer = r
+            val liveW = this@CharacterGlSurfaceView.width.takeIf { it > 0 } ?: startW
+            val liveH = this@CharacterGlSurfaceView.height.takeIf { it > 0 } ?: startH
+            val t = GlRenderThread(surface, liveW, liveH, r, scene)
+            t.setPaused(externallyPaused)
+            renderThread = t
+            t.start()
+        }
+        pendingStartRunnable = runnable
+        postOnAnimation(runnable)
     }
 
     override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
@@ -83,14 +102,29 @@ class CharacterGlSurfaceView(
         return true
     }
 
+    override fun onDetachedFromWindow() {
+        stopRenderThread()
+        super.onDetachedFromWindow()
+    }
+
     override fun onSurfaceTextureUpdated(surface: SurfaceTexture) = Unit
 
     private fun stopRenderThread() {
+        pendingStartRunnable?.let {
+            removeCallbacks(it)
+            pendingStartRunnable = null
+        }
         val t = renderThread
+        val r = renderer
         renderThread = null
-        t?.requestExitAndWait()
-        renderer?.release()
         renderer = null
+        if (t != null) {
+            // Signal exit without stalling the UI thread past SurfaceSyncGroup's 1000ms budget;
+            // the GL thread releases EGL and renderer resources inside its finally block.
+            t.requestExitAsync()
+        } else {
+            r?.release()
+        }
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -178,13 +212,17 @@ class CharacterGlSurfaceView(
                     grabbingCloth = false
                 } else if (
                     event.actionMasked == MotionEvent.ACTION_UP &&
-                    !draggedBeyondTap &&
-                    scene.interactionMode == ClothInteractionMode.PIN
+                    !draggedBeyondTap
                 ) {
                     val ndcX = (event.x / w) * 2f - 1f
                     val ndcY = -((event.y / h) * 2f - 1f)
-                    if (scene.onClothPinTap(ndcX, ndcY, aspect) != null) {
-                        onStatsUpdate?.invoke()
+                    if (scene.interactionMode == ClothInteractionMode.PIN) {
+                        if (scene.onClothPinTap(ndcX, ndcY, aspect) != null) {
+                            onStatsUpdate?.invoke()
+                        }
+                    } else if (scene.interactionMode == ClothInteractionMode.ORBIT) {
+                        val picked = scene.pickWornGarmentAtNdc(ndcX, ndcY, aspect)
+                        onGarmentPicked?.invoke(picked)
                     }
                 }
                 activePointers = 0
@@ -206,8 +244,10 @@ class CharacterGlSurfaceView(
         private val surfaceTexture: SurfaceTexture,
         initialWidth: Int,
         initialHeight: Int,
-        private val renderer: CharacterGlRenderer
+        private val renderer: CharacterGlRenderer,
+        private val scene: CharacterScene
     ) : Thread("CC3D-GLThread") {
+        private val released = AtomicBoolean(false)
 
         private val lock = ReentrantLock()
         private val condition = lock.newCondition()
@@ -239,28 +279,20 @@ class CharacterGlSurfaceView(
             }
         }
 
-        fun requestExitAndWait() {
+        fun requestExitAsync() {
             lock.withLock {
                 shouldExit = true
                 condition.signalAll()
-                val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(1200)
-                while (!exited) {
-                    val remaining = deadline - System.nanoTime()
-                    if (remaining <= 0L) break
-                    try {
-                        condition.awaitNanos(remaining)
-                    } catch (_: InterruptedException) {
-                        currentThread().interrupt()
-                        break
-                    }
-                }
             }
         }
 
         override fun run() {
             try {
+                // Keep cold-start EGL init and shader compilation below UI/HWUI priority.
+                Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
                 if (!initEgl()) return
                 renderer.onSurfaceCreated(null, null)
+                Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT + 1)
 
                 while (true) {
                     var w = 1
@@ -299,9 +331,10 @@ class CharacterGlSurfaceView(
                         }
                     } else {
                         val elapsedMs = (System.nanoTime() - frameStartNs) / 1_000_000L
-                        if (elapsedMs < 15L) {
+                        val targetFrameMs = if (scene.ready) 15L else 33L
+                        if (elapsedMs < targetFrameMs) {
                             try {
-                                sleep(15L - elapsedMs)
+                                sleep(targetFrameMs - elapsedMs)
                             } catch (_: InterruptedException) {
                                 break
                             }
@@ -311,6 +344,9 @@ class CharacterGlSurfaceView(
             } catch (t: Throwable) {
                 Log.e(TAG, "GL render thread failure", t)
             } finally {
+                if (released.compareAndSet(false, true)) {
+                    renderer.release()
+                }
                 releaseEgl()
                 lock.withLock {
                     exited = true

@@ -10,7 +10,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -20,8 +19,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,8 +29,6 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -65,7 +60,17 @@ import com.example.ui.CharacterUiState
 import com.example.ui.Strings
 import com.example.ui.theme.LuxuryColors
 import com.example.ui.theme.MonoFont
-import java.util.Locale
+
+private data class HairGridEntry(
+    val key: String,
+    val styleId: String,
+    val category: String,
+    val label: String,
+    val sexBadge: String?,
+    val textureBadge: String?,
+    val targetId: String?,
+    val tag: String
+)
 
 @Composable
 fun HairStudioSection(
@@ -105,9 +110,49 @@ fun HairStudioSection(
         HairStyleSpec()
     }
 
+    val gridEntries = remember(filteredStyles, lang) {
+        buildList {
+            add(
+                HairGridEntry(
+                    key = "hair_none",
+                    styleId = "none",
+                    category = "none",
+                    label = Strings.t(lang, "hairNone"),
+                    sexBadge = null,
+                    textureBadge = null,
+                    targetId = null,
+                    tag = "hair_card_none"
+                )
+            )
+            filteredStyles.forEach { style ->
+                val lbl = style.label[lang] ?: style.label["en"] ?: style.id
+                val badge = when (style.sex) {
+                    "male" -> Strings.t(lang, "hairBadgeMale")
+                    "female" -> Strings.t(lang, "hairBadgeFemale")
+                    else -> null
+                }
+                val texType = (style.style?.textureType
+                    ?: style.variations.firstOrNull()?.style?.textureType
+                    ?: 1).coerceIn(1, 4)
+                add(
+                    HairGridEntry(
+                        key = style.id,
+                        styleId = style.id,
+                        category = HairCatalogHelper.categoryOf(style),
+                        label = lbl,
+                        sexBadge = badge,
+                        textureBadge = "T$texType",
+                        targetId = style.id,
+                        tag = "hair_card_${style.id}"
+                    )
+                )
+            }
+        }
+    }
+
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Header row
         Row(
@@ -123,7 +168,7 @@ fun HairStudioSection(
             Surface(
                 color = LuxuryColors.CardElevated,
                 shape = RoundedCornerShape(999.dp),
-                modifier = Modifier.border(1.dp, LuxuryColors.HairlineBorder, RoundedCornerShape(999.dp))
+                modifier = Modifier.border(1.dp, LuxuryColors.SubtleDivider, RoundedCornerShape(999.dp))
             ) {
                 Text(
                     text = "${filteredStyles.size} ${Strings.t(lang, "hairCutsBadge")}",
@@ -135,7 +180,7 @@ fun HairStudioSection(
             }
         }
 
-        // Category filter pills (48dp min touch target)
+        // Category filter pills (48dp touch targets)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -144,78 +189,47 @@ fun HairStudioSection(
             verticalAlignment = Alignment.CenterVertically
         ) {
             for (flt in HairCatalogHelper.HAIR_FILTERS) {
-                val active = uiState.selectedHairFilter == flt
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = 48.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(if (active) LuxuryColors.VioletStart else LuxuryColors.CardElevated)
-                        .border(
-                            1.dp,
-                            if (active) LuxuryColors.VioletBright else LuxuryColors.HairlineBorder,
-                            RoundedCornerShape(999.dp)
-                        )
-                        .clickable { onSelectHairFilter(flt) }
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                        .testTag("hair_flt_$flt")
-                ) {
-                    Text(
-                        text = Strings.t(lang, "hairFlt_$flt"),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
-                    )
-                }
+                TouchPillChip(
+                    label = Strings.t(lang, "hairFlt_$flt"),
+                    selected = uiState.selectedHairFilter == flt,
+                    onClick = { onSelectHairFilter(flt) },
+                    modifier = Modifier.testTag("hair_flt_$flt")
+                )
             }
         }
 
-        // Horizontal hairstyle cards
-        LazyRow(
+        // Responsive 3-column hairstyle grid (safe inside verticalScroll Column)
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("hair_selector"),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(vertical = 2.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            item(key = "hair_none") {
-                val selected = currentId == null
-                HairStyleCard(
-                    styleId = "none",
-                    category = "none",
-                    label = Strings.t(lang, "hairNone"),
-                    sexBadge = null,
-                    textureBadge = null,
-                    hairColor = hairTint,
-                    selected = selected,
-                    onLabel = Strings.t(lang, "wearingBadge"),
-                    onClick = { onSetHair(null) },
-                    modifier = Modifier.testTag("hair_card_none")
-                )
-            }
-
-            items(filteredStyles, key = { it.id }) { style ->
-                val selected = currentId == style.id
-                val lbl = style.label[lang] ?: style.label["en"] ?: style.id
-                val badge = when (style.sex) {
-                    "male" -> Strings.t(lang, "hairBadgeMale")
-                    "female" -> Strings.t(lang, "hairBadgeFemale")
-                    else -> null
+            gridEntries.chunked(3).forEach { rowEntries ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    rowEntries.forEach { entry ->
+                        HairStyleCard(
+                            styleId = entry.styleId,
+                            category = entry.category,
+                            label = entry.label,
+                            sexBadge = entry.sexBadge,
+                            textureBadge = entry.textureBadge,
+                            hairColor = hairTint,
+                            selected = currentId == entry.targetId,
+                            onLabel = Strings.t(lang, "wearingBadge"),
+                            onClick = { onSetHair(entry.targetId) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag(entry.tag)
+                        )
+                    }
+                    repeat(3 - rowEntries.size) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
                 }
-                val texType = (style.style?.textureType ?: style.variations.firstOrNull()?.style?.textureType ?: 1).coerceIn(1, 4)
-                val texBadge = "T$texType"
-                HairStyleCard(
-                    styleId = style.id,
-                    category = HairCatalogHelper.categoryOf(style),
-                    label = lbl,
-                    sexBadge = badge,
-                    textureBadge = texBadge,
-                    hairColor = hairTint,
-                    selected = selected,
-                    onLabel = Strings.t(lang, "wearingBadge"),
-                    onClick = { onSetHair(style.id) },
-                    modifier = Modifier.testTag("hair_card_${style.id}")
-                )
             }
         }
 
@@ -240,33 +254,13 @@ fun HairStudioSection(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     for (variant in variations) {
-                        val active = currentSpec.variantId == variant.id
                         val vLabel = variant.label[lang] ?: variant.label["en"] ?: variant.id
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .defaultMinSize(minHeight = 48.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(
-                                    if (active) LuxuryColors.VioletStart.copy(alpha = 0.88f)
-                                    else LuxuryColors.CardElevated
-                                )
-                                .border(
-                                    1.dp,
-                                    if (active) LuxuryColors.VioletBright else LuxuryColors.HairlineBorder,
-                                    RoundedCornerShape(12.dp)
-                                )
-                                .clickable { onSetHairStyle(id, variant.style) }
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
-                                .testTag("hair_var_${variant.id}")
-                        ) {
-                            Text(
-                                text = vLabel,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1
-                            )
-                        }
+                        TouchPillChip(
+                            label = vLabel,
+                            selected = currentSpec.variantId == variant.id,
+                            onClick = { onSetHairStyle(id, variant.style) },
+                            modifier = Modifier.testTag("hair_var_${variant.id}")
+                        )
                     }
                 }
             }
@@ -292,34 +286,16 @@ fun HairStudioSection(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     for (bangOpt in HairCatalogHelper.BANGS_OPTIONS) {
-                        val active = currentSpec.bangs == bangOpt
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .defaultMinSize(minHeight = 48.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(
-                                    if (active) LuxuryColors.CoolMint.copy(alpha = 0.22f)
-                                    else LuxuryColors.CardElevated
-                                )
-                                .border(
-                                    1.dp,
-                                    if (active) LuxuryColors.CoolMint else LuxuryColors.HairlineBorder,
-                                    RoundedCornerShape(999.dp)
-                                )
-                                .clickable {
-                                    onSetHairStyle(id, currentSpec.copy(bangs = bangOpt))
-                                }
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
-                                .testTag("hair_bangs_$bangOpt")
-                        ) {
-                            Text(
-                                text = Strings.t(lang, "bangs_$bangOpt"),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1
-                            )
-                        }
+                        TouchPillChip(
+                            label = Strings.t(lang, "bangs_$bangOpt"),
+                            selected = currentSpec.bangs == bangOpt,
+                            selectedColor = LuxuryColors.CoolMint.copy(alpha = 0.25f),
+                            selectedBorder = LuxuryColors.CoolMint,
+                            onClick = {
+                                onSetHairStyle(id, currentSpec.copy(bangs = bangOpt))
+                            },
+                            modifier = Modifier.testTag("hair_bangs_$bangOpt")
+                        )
                     }
                 }
             }
@@ -330,10 +306,10 @@ fun HairStudioSection(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(LuxuryColors.CardElevated)
-                    .border(1.dp, LuxuryColors.HairlineBorder, RoundedCornerShape(12.dp))
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(LuxuryColors.Obsidian.copy(alpha = 0.55f))
+                    .border(1.dp, LuxuryColors.SubtleDivider, RoundedCornerShape(16.dp))
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Row(
@@ -347,17 +323,17 @@ fun HairStudioSection(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.AutoFixHigh,
                             contentDescription = null,
                             tint = LuxuryColors.VioletBright,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                         Text(
                             text = Strings.t(lang, "hairSculptTitle"),
-                            style = MaterialTheme.typography.labelLarge,
+                            style = MaterialTheme.typography.titleSmall,
                             color = Color.White
                         )
                     }
@@ -376,66 +352,66 @@ fun HairStudioSection(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         val id = currentId ?: return@Column
-                        HairSculptSlider(
+                        StudioSliderRow(
                             label = Strings.t(lang, "hairLength"),
                             value = currentSpec.lengthScale,
-                            range = -0.5f..0.8f,
+                            valueRange = -0.5f..0.8f,
                             tag = "slider_hair_length"
                         ) { v ->
                             onSetHairStyle(id, currentSpec.copy(lengthScale = v))
                         }
-                        HairSculptSlider(
+                        StudioSliderRow(
                             label = Strings.t(lang, "hairHairline"),
                             value = currentSpec.hairlineHeight,
-                            range = -0.45f..0.45f,
+                            valueRange = -0.45f..0.45f,
                             tag = "slider_hair_hairline"
                         ) { v ->
                             onSetHairStyle(id, currentSpec.copy(hairlineHeight = v))
                         }
-                        HairSculptSlider(
+                        StudioSliderRow(
                             label = Strings.t(lang, "hairCrown"),
                             value = currentSpec.crownLift,
-                            range = -0.35f..0.9f,
+                            valueRange = -0.35f..0.9f,
                             tag = "slider_hair_crown"
                         ) { v ->
                             onSetHairStyle(id, currentSpec.copy(crownLift = v))
                         }
-                        HairSculptSlider(
+                        StudioSliderRow(
                             label = Strings.t(lang, "hairTaper"),
                             value = currentSpec.sideTaper,
-                            range = -0.5f..0.8f,
+                            valueRange = -0.5f..0.8f,
                             tag = "slider_hair_taper"
                         ) { v ->
                             onSetHairStyle(id, currentSpec.copy(sideTaper = v))
                         }
-                        HairSculptSlider(
+                        StudioSliderRow(
                             label = Strings.t(lang, "hairVolume"),
                             value = currentSpec.volumeScale,
-                            range = -0.45f..0.75f,
+                            valueRange = -0.45f..0.75f,
                             tag = "slider_hair_volume"
                         ) { v ->
                             onSetHairStyle(id, currentSpec.copy(volumeScale = v))
                         }
-                        HairSculptSlider(
+                        StudioSliderRow(
                             label = Strings.t(lang, "hairWave"),
                             value = currentSpec.waveAmp,
-                            range = 0f..0.95f,
+                            valueRange = 0f..0.95f,
                             tag = "slider_hair_wave"
                         ) { v ->
                             onSetHairStyle(id, currentSpec.copy(waveAmp = v))
                         }
-                        HairSculptSlider(
+                        StudioSliderRow(
                             label = Strings.t(lang, "hairShine"),
                             value = currentSpec.shine,
-                            range = 0f..1f,
+                            valueRange = 0f..1f,
                             tag = "slider_hair_shine"
                         ) { v ->
                             onSetHairStyle(id, currentSpec.copy(shine = v))
                         }
-                        HairSculptSlider(
+                        StudioSliderRow(
                             label = Strings.t(lang, "hairScalpFade"),
                             value = currentSpec.scalpFade,
-                            range = 0f..1f,
+                            valueRange = 0f..1f,
                             tag = "slider_hair_scalpfade"
                         ) { v ->
                             onSetHairStyle(id, currentSpec.copy(scalpFade = v))
@@ -467,51 +443,6 @@ fun HairStudioSection(
 }
 
 @Composable
-private fun HairSculptSlider(
-    label: String,
-    value: Float,
-    range: ClosedFloatingPointRange<Float>,
-    tag: String,
-    onValueChange: (Float) -> Unit
-) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodySmall,
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                text = String.format(Locale.US, "%+.2f", value),
-                style = MaterialTheme.typography.labelSmall,
-                fontFamily = MonoFont,
-                color = LuxuryColors.VioletBright
-            )
-        }
-        Slider(
-            value = value.coerceIn(range.start, range.endInclusive),
-            onValueChange = onValueChange,
-            valueRange = range,
-            colors = SliderDefaults.colors(
-                thumbColor = Color.White,
-                activeTrackColor = LuxuryColors.VioletStart,
-                inactiveTrackColor = LuxuryColors.HairlineBorder
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag(tag)
-        )
-    }
-}
-
-@Composable
 private fun HairStyleCard(
     styleId: String,
     category: String,
@@ -525,32 +456,34 @@ private fun HairStyleCard(
     modifier: Modifier = Modifier
 ) {
     val borderColor by animateColorAsState(
-        targetValue = if (selected) LuxuryColors.VioletBright else LuxuryColors.HairlineBorder,
+        targetValue = if (selected) LuxuryColors.VioletBright else LuxuryColors.SubtleDivider,
         label = "hairCardBorder"
     )
     val bgBrush = if (selected) {
         Brush.verticalGradient(
-            listOf(LuxuryColors.VioletStart.copy(alpha = 0.24f), LuxuryColors.CardElevated)
+            listOf(Color(0xFF251E3C), LuxuryColors.CardBg)
         )
     } else {
-        Brush.verticalGradient(listOf(LuxuryColors.CardElevated, LuxuryColors.Obsidian))
+        Brush.verticalGradient(
+            listOf(LuxuryColors.CardElevated.copy(alpha = 0.85f), LuxuryColors.CardBg)
+        )
     }
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
-            .width(96.dp)
-            .defaultMinSize(minHeight = 108.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 110.dp)
+            .clip(RoundedCornerShape(16.dp))
             .background(bgBrush)
-            .border(if (selected) 1.5.dp else 1.dp, borderColor, RoundedCornerShape(14.dp))
+            .border(if (selected) 1.75.dp else 1.dp, borderColor, RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 6.dp, vertical = 8.dp)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(52.dp),
+                .height(54.dp),
             contentAlignment = Alignment.Center
         ) {
             HairSilhouetteGlyph(
@@ -565,7 +498,7 @@ private fun HairStyleCard(
                         .align(Alignment.TopStart)
                         .clip(RoundedCornerShape(6.dp))
                         .background(LuxuryColors.Obsidian.copy(alpha = 0.85f))
-                        .border(1.dp, LuxuryColors.HairlineBorder, RoundedCornerShape(6.dp))
+                        .border(1.dp, LuxuryColors.SubtleDivider, RoundedCornerShape(6.dp))
                         .padding(horizontal = 4.dp, vertical = 1.dp)
                 ) {
                     Text(
@@ -588,7 +521,7 @@ private fun HairStyleCard(
                         text = onLabel,
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        color = LuxuryColors.OnAccent
                     )
                 }
             } else if (sexBadge != null) {
@@ -599,7 +532,7 @@ private fun HairStyleCard(
                         .size(16.dp)
                         .clip(CircleShape)
                         .background(LuxuryColors.Obsidian.copy(alpha = 0.85f))
-                        .border(1.dp, LuxuryColors.HairlineBorder, CircleShape)
+                        .border(1.dp, LuxuryColors.SubtleDivider, CircleShape)
                 ) {
                     Text(
                         text = sexBadge,
@@ -613,8 +546,10 @@ private fun HairStyleCard(
         Spacer(Modifier.height(4.dp))
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+            ),
+            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,

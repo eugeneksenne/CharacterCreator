@@ -1,26 +1,53 @@
 package com.example.ui
 
 import android.app.Application
+import android.graphics.Bitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.core.character.AccessoryCatalog
+import com.example.core.character.AccessorySelection
+import com.example.core.character.AccessorySlot
 import com.example.core.character.CharacterModel
+import com.example.core.character.CatalogueCategory
+import com.example.core.character.CatalogueHierarchy
 import com.example.core.character.ClothingCatalog
 import com.example.core.character.ClothingColors
 import com.example.core.character.ClothingItem
+import com.example.core.character.CollectionGender
+import com.example.core.character.ColourHarmony
+import com.example.core.character.ColourHarmonyPalette
+import com.example.core.character.FabricMaterial
+import com.example.core.character.FashionOccasion
+import com.example.core.character.FashionSeason
+import com.example.core.character.FashionTaxonomy
+import com.example.core.character.GarmentCutDef
+import com.example.core.character.GarmentFitMode
+import com.example.core.character.GarmentTypeDef
+import com.example.core.character.WashVariantDef
+import com.example.core.character.GarmentStyleFamily
 import com.example.core.character.GarmentStyleSpec
 import com.example.core.character.GarmentStyler
 import com.example.core.character.HairStyle
 import com.example.core.character.HairStyleSpec
+import com.example.core.character.OutfitTemplate
+import com.example.core.character.TattooSelection
+import com.example.core.character.TattooZone
 import com.example.core.gltf.ExportOptions
 import com.example.core.gltf.GlbPack
 import com.example.core.gltf.SettingsCodec
 import com.example.core.simulation.ClothGarmentStats
 import com.example.core.simulation.ClothInteractionMode
 import com.example.core.simulation.GarmentPhysicsSpec
+import com.example.data.LocalCharacterStore
+import com.example.data.LocalWardrobePrefs
+import com.example.data.SavedCharacterMeta
+import com.example.data.WardrobePrefsData
 import com.example.render.AndroidAssetProvider
 import com.example.render.AndroidTextureImageProcessor
 import com.example.render.CharacterScene
+import com.example.render.StageMood
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -500,6 +527,7 @@ data class CharacterUiState(
     val selectedCategory: WardrobeCategory = WardrobeCategory.OUTFITS,
     val selectedCutFilter: String = "all",
     val focusedGarmentId: String? = null,
+    val selectedGarmentId: String? = null,
     val showStylistSheet: Boolean = false,
     val activeCameraPreset: String = "front",
     val sex: String = "male",
@@ -538,22 +566,93 @@ data class CharacterUiState(
     val isExporting: Boolean = false,
     val exportProgress: Float = 0f,
     val exportStatus: String? = null,
-    val shareCode: String? = null
+    val shareCode: String? = null,
+    val stageMood: StageMood = StageMood.STUDIO,
+    val savedCharacters: List<SavedCharacterMeta> = emptyList(),
+    // Findlyts Build My Look state
+    val collectionGender: CollectionGender = CollectionGender.MEN,
+    val catalogueCategory: CatalogueCategory = CatalogueCategory.FEATURED,
+    val searchQuery: String = "",
+    val filterStyle: GarmentStyleFamily? = null,
+    val filterOccasion: FashionOccasion? = null,
+    val filterSeason: FashionSeason? = null,
+    val filterMaterial: FabricMaterial? = null,
+    val filterFitOnly: Boolean = false,
+    val showSavedOnly: Boolean = false,
+    val garmentFits: Map<String, GarmentFitMode> = emptyMap(),
+    val garmentMaterials: Map<String, FabricMaterial> = emptyMap(),
+    val recentlyViewedIds: List<String> = emptyList(),
+    val savedGarmentIds: Set<String> = emptySet(),
+    val detailGarmentId: String? = null,
+    val activeTemplateId: String? = null,
+    val accessories: Map<AccessorySlot, AccessorySelection> = emptyMap(),
+    val activeHarmonyId: String? = null,
+    // 7-level hierarchical catalogue state (Department -> Category -> Type -> Cut -> Treatments -> Wash/Colour -> Fit)
+    val selectedGarmentTypeId: String? = null,
+    val selectedCuts: Map<String, String> = emptyMap(),
+    val selectedTreatments: Map<String, List<String>> = emptyMap(),
+    val tattoos: Map<TattooZone, TattooSelection> = emptyMap(),
+    val turntableEnabled: Boolean = false,
+    val canUndo: Boolean = false,
+    val canRedo: Boolean = false
+)
+
+private data class OutfitUndoSnapshot(
+    val collectionGender: CollectionGender,
+    val sex: String,
+    val outfit: List<String>,
+    val colors: Map<String, ClothingColors>,
+    val styles: Map<String, GarmentStyleSpec>,
+    val fits: Map<String, GarmentFitMode>,
+    val materials: Map<String, FabricMaterial>,
+    val hairId: String?,
+    val accessories: Map<AccessorySlot, AccessorySelection> = emptyMap(),
+    val selectedCuts: Map<String, String> = emptyMap(),
+    val selectedTreatments: Map<String, List<String>> = emptyMap()
 )
 
 class CharacterViewModel(application: Application) : AndroidViewModel(application) {
     private val assetProvider = AndroidAssetProvider(application.assets)
     private val textureProcessor = AndroidTextureImageProcessor()
+    private val localStore = LocalCharacterStore(application)
+    private val wardrobePrefs = LocalWardrobePrefs(application)
     val scene = CharacterScene(assetProvider)
+
+    private val undoStack = ArrayDeque<OutfitUndoSnapshot>()
+    private val redoStack = ArrayDeque<OutfitUndoSnapshot>()
+    private val baseCutCache = mutableMapOf<String, GarmentStyleSpec>()
 
     private val _uiState = MutableStateFlow(CharacterUiState())
     val uiState: StateFlow<CharacterUiState> = _uiState.asStateFlow()
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
+            val saved = localStore.listAll()
+            val prefs = wardrobePrefs.load()
+            val restoredCollection = CollectionGender.fromId(prefs.collectionGender)
+            val restoredAcc = prefs.accessories.associateBy { it.slot }
+            val restoredTattoos = prefs.tattoos.associateBy { it.zone }
+            _uiState.update {
+                it.copy(
+                    savedCharacters = saved,
+                    savedGarmentIds = prefs.savedGarmentIds,
+                    recentlyViewedIds = prefs.recentlyViewedIds,
+                    collectionGender = restoredCollection,
+                    accessories = restoredAcc,
+                    tattoos = restoredTattoos
+                )
+            }
             try {
+                // Allow MainActivity's initial window frame sync to commit before heavy GLB decoding.
+                delay(120L)
                 scene.initBase()
                 scene.loadInitialHairAndOutfit()
+                if (prefs.accessories.isNotEmpty()) {
+                    scene.setAccessories(prefs.accessories)
+                }
+                if (prefs.tattoos.isNotEmpty()) {
+                    scene.setTattoos(prefs.tattoos)
+                }
                 syncStateFromScene(status = null, isBusy = false, isError = false)
             } catch (e: Exception) {
                 _uiState.update {
@@ -564,6 +663,20 @@ class CharacterViewModel(application: Application) : AndroidViewModel(applicatio
                     )
                 }
             }
+        }
+    }
+
+    private fun persistWardrobePrefs() {
+        val st = _uiState.value
+        val data = WardrobePrefsData(
+            savedGarmentIds = st.savedGarmentIds,
+            recentlyViewedIds = st.recentlyViewedIds,
+            collectionGender = st.collectionGender.id,
+            accessories = st.accessories.values.toList(),
+            tattoos = st.tattoos.values.toList()
+        )
+        viewModelScope.launch(Dispatchers.IO) {
+            wardrobePrefs.save(data)
         }
     }
 
@@ -631,7 +744,9 @@ class CharacterViewModel(application: Application) : AndroidViewModel(applicatio
                 animPaused = anim?.paused == true,
                 animOneShot = anim?.oneShot == true,
                 animSpeed = anim?.speedScale ?: 1f,
-                idleVary = scene.idleVaryEnabled
+                idleVary = scene.idleVaryEnabled,
+                stageMood = scene.stageMood,
+                accessories = scene.accessories.toMap()
             )
         }
         _uiState.value = snap
@@ -695,6 +810,33 @@ class CharacterViewModel(application: Application) : AndroidViewModel(applicatio
         _uiState.update { it.copy(focusedGarmentId = id) }
     }
 
+    /** Selects or deselects a worn garment directly on the 3D avatar (highlights it on the mesh). */
+    fun selectGarmentOnAvatar(id: String?) {
+        val validId = id?.takeIf { target -> target in _uiState.value.wornOutfit }
+        scene.selectedGarmentId = validId
+        _uiState.update { st ->
+            st.copy(
+                selectedGarmentId = validId,
+                focusedGarmentId = validId ?: st.focusedGarmentId,
+                detailGarmentId = null
+            )
+        }
+    }
+
+    fun clearSelectedGarment() {
+        selectGarmentOnAvatar(null)
+    }
+
+    fun focusCameraOnGarment(id: String) {
+        val item = _uiState.value.clothingCatalog?.items?.firstOrNull { it.id == id } ?: return
+        val preset = when (item.slot) {
+            "top", "outerwear" -> "torso"
+            "bottom", "shoes" -> "legs"
+            else -> "front"
+        }
+        setCameraPreset(preset)
+    }
+
     fun setShowStylistSheet(open: Boolean) {
         _uiState.update { it.copy(showStylistSheet = open) }
     }
@@ -706,6 +848,625 @@ class CharacterViewModel(application: Application) : AndroidViewModel(applicatio
     fun setCameraPreset(preset: String) {
         scene.applyCameraPreset(preset)
         _uiState.update { it.copy(activeCameraPreset = preset) }
+    }
+
+    fun setStageMood(mood: StageMood) {
+        scene.stageMood = mood
+        _uiState.update { it.copy(stageMood = mood) }
+    }
+
+    private fun captureUndoSnapshot(): OutfitUndoSnapshot = synchronized(scene.lock) {
+        val st = _uiState.value
+        OutfitUndoSnapshot(
+            collectionGender = st.collectionGender,
+            sex = CharacterModel.sexOf(scene.values),
+            outfit = scene.wornOutfit.toList(),
+            colors = scene.clothColors.toMap(),
+            styles = scene.clothStyles.toMap(),
+            fits = st.garmentFits.toMap(),
+            materials = st.garmentMaterials.toMap(),
+            hairId = scene.currentHairId,
+            accessories = scene.accessories.toMap(),
+            selectedCuts = st.selectedCuts.toMap(),
+            selectedTreatments = st.selectedTreatments.toMap()
+        )
+    }
+
+    private fun pushUndo() {
+        val snap = captureUndoSnapshot()
+        if (undoStack.size >= 24) undoStack.removeFirst()
+        undoStack.addLast(snap)
+        redoStack.clear()
+        _uiState.update { it.copy(canUndo = undoStack.isNotEmpty(), canRedo = false) }
+    }
+
+    fun undo() {
+        if (undoStack.isEmpty()) return
+        val current = captureUndoSnapshot()
+        val prev = undoStack.removeLast()
+        redoStack.addLast(current)
+        restoreUndoSnapshot(prev)
+    }
+
+    fun redo() {
+        if (redoStack.isEmpty()) return
+        val current = captureUndoSnapshot()
+        val next = redoStack.removeLast()
+        undoStack.addLast(current)
+        restoreUndoSnapshot(next)
+    }
+
+    private fun restoreUndoSnapshot(snap: OutfitUndoSnapshot) {
+        viewModelScope.launch(Dispatchers.IO) {
+            if (CharacterModel.sexOf(scene.values) != snap.sex) {
+                scene.setSex(snap.sex)
+            }
+            scene.setHair(snap.hairId)
+            scene.applyCuratedOutfit(
+                ids = snap.outfit,
+                colors = snap.colors,
+                styles = snap.styles,
+                physics = snap.materials.mapValues { (_, mat) -> mat.toPhysicsSpec() }
+            )
+            scene.setAccessories(snap.accessories.values.toList())
+            syncStateFromScene(status = null, isBusy = false)
+            _uiState.update {
+                it.copy(
+                    collectionGender = snap.collectionGender,
+                    garmentFits = snap.fits,
+                    garmentMaterials = snap.materials,
+                    accessories = snap.accessories,
+                    selectedCuts = snap.selectedCuts,
+                    selectedTreatments = snap.selectedTreatments,
+                    canUndo = undoStack.isNotEmpty(),
+                    canRedo = redoStack.isNotEmpty()
+                )
+            }
+            persistWardrobePrefs()
+        }
+    }
+
+    fun setCollectionGender(collection: CollectionGender) {
+        val targetSex = collection.toAvatarSex()
+        val validCats = CatalogueCategory.forCollection(collection)
+        _uiState.update { st ->
+            val nextCat = if (st.catalogueCategory in validCats) st.catalogueCategory else CatalogueCategory.FEATURED
+            val firstType = CatalogueHierarchy.typesFor(collection, nextCat).firstOrNull()?.id
+            st.copy(collectionGender = collection, catalogueCategory = nextCat, selectedGarmentTypeId = firstType)
+        }
+        persistWardrobePrefs()
+        if (_uiState.value.sex != targetSex) {
+            setSex(targetSex)
+        }
+    }
+
+    fun selectCatalogueCategory(category: CatalogueCategory) {
+        _uiState.update { st ->
+            val firstType = CatalogueHierarchy.typesFor(st.collectionGender, category).firstOrNull()?.id
+            st.copy(
+                catalogueCategory = category,
+                showSavedOnly = false,
+                selectedGarmentTypeId = firstType
+            )
+        }
+    }
+
+    fun selectGarmentType(typeId: String?) {
+        _uiState.update { it.copy(selectedGarmentTypeId = typeId) }
+    }
+
+    private fun focusCameraForSlot(slot: String) {
+        val focusPreset = when (slot) {
+            "top", "outerwear" -> "torso"
+            "bottom" -> "legs"
+            else -> "front"
+        }
+        if (_uiState.value.activeCameraPreset != focusPreset) {
+            setCameraPreset(focusPreset)
+        }
+    }
+
+    /**
+     * Applies a real 3D garment cut/silhouette inside the 7-level hierarchy while keeping
+     * garment cut strictly separate from Tight/Normal/Loose fit and preserving active style treatments.
+     */
+    fun applyGarmentCut(type: GarmentTypeDef, cut: GarmentCutDef) {
+        val baseId = cut.baseItemId
+        val st = _uiState.value
+        val item = st.clothingCatalog?.items?.firstOrNull { it.id == baseId } ?: return
+        val wasWorn = baseId in st.wornOutfit
+        val fitMode = if (wasWorn) (st.garmentFits[baseId] ?: GarmentFitMode.DEFAULT) else GarmentFitMode.DEFAULT
+        val activeTreatments = st.selectedTreatments[baseId].orEmpty()
+        val existingSpec = st.clothStyles[baseId] ?: item.style ?: GarmentStyleSpec()
+        val baseSpec = cut.toBaseStyleSpec(existingSpec).copy(treatments = activeTreatments)
+        baseCutCache[baseId] = baseSpec
+        val effective = FashionTaxonomy.applyFitMode(baseSpec, fitMode, cut.supportsFit && FashionTaxonomy.supportsFit(item))
+
+        pushUndo()
+        _uiState.update { cur ->
+            cur.copy(
+                focusedGarmentId = baseId,
+                selectedGarmentTypeId = type.id,
+                activeLookId = null,
+                activeTemplateId = null,
+                selectedCuts = cur.selectedCuts.toMutableMap().apply { put(baseId, cut.id) },
+                garmentFits = cur.garmentFits.toMutableMap().apply { if (!wasWorn) put(baseId, GarmentFitMode.DEFAULT) },
+                clothStyles = cur.clothStyles.toMutableMap().apply { put(baseId, effective) },
+                recentlyViewedIds = (listOf(baseId) + cur.recentlyViewedIds.filterNot { it == baseId }).take(12)
+            )
+        }
+        persistWardrobePrefs()
+        focusCameraForSlot(item.slot)
+
+        viewModelScope.launch(Dispatchers.IO) {
+            if (!wasWorn) {
+                scene.wearItem(baseId)
+            }
+            scene.setGarmentStyle(baseId, effective)
+            scene.relaxCloth(baseId)
+            syncStateFromScene(status = null, isBusy = false)
+        }
+    }
+
+    /** Multi-select style treatment toggle (supports physical 3D cut-outs + shader washes stacking). */
+    fun toggleStyleTreatment(baseItemId: String, treatmentId: String) {
+        val st = _uiState.value
+        val item = st.clothingCatalog?.items?.firstOrNull { it.id == baseItemId } ?: return
+        val currentList = st.selectedTreatments[baseItemId].orEmpty()
+        val nextList = if (treatmentId in currentList) {
+            currentList - treatmentId
+        } else {
+            currentList + treatmentId
+        }
+        val fitMode = st.garmentFits[baseItemId] ?: GarmentFitMode.DEFAULT
+        val currentBase = baseCutCache[baseItemId] ?: st.clothStyles[baseItemId] ?: item.style ?: GarmentStyleSpec()
+        val nextBase = currentBase.copy(treatments = nextList)
+        baseCutCache[baseItemId] = nextBase
+        val effective = FashionTaxonomy.applyFitMode(nextBase, fitMode, FashionTaxonomy.supportsFit(item))
+
+        pushUndo()
+        scene.setGarmentStyle(baseItemId, effective)
+        scene.relaxCloth(baseItemId)
+        _uiState.update { cur ->
+            cur.copy(
+                selectedTreatments = cur.selectedTreatments.toMutableMap().apply {
+                    if (nextList.isEmpty()) remove(baseItemId) else put(baseItemId, nextList)
+                },
+                clothStyles = cur.clothStyles.toMutableMap().apply { put(baseItemId, effective) }
+            )
+        }
+    }
+
+    fun clearStyleTreatments(baseItemId: String) {
+        val st = _uiState.value
+        if (st.selectedTreatments[baseItemId].isNullOrEmpty()) return
+        val item = st.clothingCatalog?.items?.firstOrNull { it.id == baseItemId } ?: return
+        val fitMode = st.garmentFits[baseItemId] ?: GarmentFitMode.DEFAULT
+        val currentBase = baseCutCache[baseItemId] ?: st.clothStyles[baseItemId] ?: item.style ?: GarmentStyleSpec()
+        val nextBase = currentBase.copy(treatments = emptyList())
+        baseCutCache[baseItemId] = nextBase
+        val effective = FashionTaxonomy.applyFitMode(nextBase, fitMode, FashionTaxonomy.supportsFit(item))
+
+        pushUndo()
+        scene.setGarmentStyle(baseItemId, effective)
+        _uiState.update { cur ->
+            cur.copy(
+                selectedTreatments = cur.selectedTreatments.toMutableMap().apply { remove(baseItemId) },
+                clothStyles = cur.clothStyles.toMutableMap().apply { put(baseItemId, effective) }
+            )
+        }
+    }
+
+    fun applyWashVariant(baseItemId: String, wash: WashVariantDef) {
+        pushUndo()
+        setClothColor(baseItemId, wash.primaryHex, wash.secondaryHex)
+    }
+
+    fun setSearchQuery(query: String) {
+        _uiState.update { it.copy(searchQuery = query) }
+    }
+
+    fun setStyleFilter(style: GarmentStyleFamily?) {
+        _uiState.update { it.copy(filterStyle = style) }
+    }
+
+    fun setOccasionFilter(occasion: FashionOccasion?) {
+        _uiState.update { it.copy(filterOccasion = occasion) }
+    }
+
+    fun setSeasonFilter(season: FashionSeason?) {
+        _uiState.update { it.copy(filterSeason = season) }
+    }
+
+    fun setMaterialFilter(material: FabricMaterial?) {
+        _uiState.update { it.copy(filterMaterial = material) }
+    }
+
+    fun setFitOnlyFilter(onlyFit: Boolean) {
+        _uiState.update { it.copy(filterFitOnly = onlyFit) }
+    }
+
+    fun setShowSavedOnly(savedOnly: Boolean) {
+        _uiState.update { it.copy(showSavedOnly = savedOnly) }
+    }
+
+    fun clearCatalogueFilters() {
+        _uiState.update {
+            it.copy(
+                searchQuery = "",
+                filterStyle = null,
+                filterOccasion = null,
+                filterSeason = null,
+                filterMaterial = null,
+                filterFitOnly = false,
+                showSavedOnly = false
+            )
+        }
+    }
+
+    fun openGarmentDetail(id: String) {
+        _uiState.update { st ->
+            val recents = (listOf(id) + st.recentlyViewedIds.filterNot { it == id }).take(12)
+            st.copy(detailGarmentId = id, focusedGarmentId = id, recentlyViewedIds = recents)
+        }
+        persistWardrobePrefs()
+    }
+
+    fun closeGarmentDetail() {
+        _uiState.update { it.copy(detailGarmentId = null) }
+    }
+
+    fun toggleSavedGarment(id: String) {
+        _uiState.update { st ->
+            val next = if (id in st.savedGarmentIds) st.savedGarmentIds - id else st.savedGarmentIds + id
+            st.copy(savedGarmentIds = next)
+        }
+        persistWardrobePrefs()
+    }
+
+    fun setAccessory(selection: AccessorySelection) {
+        val prev = _uiState.value.accessories[selection.slot]
+        if (prev?.itemId != selection.itemId) {
+            pushUndo()
+        }
+        scene.setAccessory(selection)
+        _uiState.update { st ->
+            st.copy(accessories = st.accessories.toMutableMap().apply { put(selection.slot, selection) })
+        }
+        persistWardrobePrefs()
+        if (prev?.itemId != selection.itemId) {
+            setCameraPreset(selection.slot.cameraPreset)
+        }
+    }
+
+    fun removeAccessory(slot: AccessorySlot) {
+        if (slot !in _uiState.value.accessories) return
+        pushUndo()
+        scene.removeAccessory(slot)
+        _uiState.update { st ->
+            st.copy(accessories = st.accessories.toMutableMap().apply { remove(slot) })
+        }
+        persistWardrobePrefs()
+    }
+
+    fun clearAllAccessories() {
+        if (_uiState.value.accessories.isEmpty()) return
+        pushUndo()
+        scene.clearAccessories()
+        _uiState.update { it.copy(accessories = emptyMap()) }
+        persistWardrobePrefs()
+    }
+
+    fun applyColourHarmony(palette: ColourHarmonyPalette) {
+        val st = _uiState.value
+        val byId = st.clothingCatalog?.items?.associateBy { it.id }.orEmpty()
+        val wornItems = st.wornOutfit.mapNotNull { byId[it] }
+        if (wornItems.isEmpty()) return
+        pushUndo()
+        val assigned = ColourHarmony.assignOutfitColors(wornItems, palette)
+        for ((gid, colors) in assigned) {
+            scene.setClothColor(gid, colors.primary, colors.secondary)
+        }
+        // Harmonize active metallic accessories (chains, watches, aviators) subtly
+        val nextAcc = st.accessories.toMutableMap()
+        var accChanged = false
+        for ((slot, sel) in st.accessories) {
+            val catItem = AccessoryCatalog.itemById(sel.itemId) ?: continue
+            if (catItem.metalness >= 0.7f) {
+                val updated = sel.copy(colorHex = palette.accessoryMetal)
+                scene.setAccessory(updated)
+                nextAcc[slot] = updated
+                accChanged = true
+            }
+        }
+        syncStateFromScene()
+        _uiState.update { it.copy(activeHarmonyId = palette.id, accessories = nextAcc) }
+        if (accChanged) persistWardrobePrefs()
+    }
+
+    /** Mandatory shared fit adjustment (Tight / Normal / Loose) applied strictly to the selected 3D garment. */
+    fun setGarmentFitMode(id: String, mode: GarmentFitMode) {
+        val stNow = _uiState.value
+        val item = stNow.clothingCatalog?.items?.firstOrNull { it.id == id } ?: return
+        val supports = FashionTaxonomy.supportsFit(item)
+        if (!supports) return
+        pushUndo()
+        val liveStyle = stNow.clothStyles[id] ?: item.style ?: GarmentStyleSpec()
+        val cachedBase = baseCutCache[id] ?: item.style ?: liveStyle
+        // Preserve the garment's active pattern, treatments, cut and footwear options when changing fit.
+        val mergedBase = cachedBase.copy(
+            pattern = liveStyle.pattern,
+            patternScale = liveStyle.patternScale,
+            treatments = liveStyle.treatments,
+            shoeSize = liveStyle.shoeSize,
+            shoeWidth = liveStyle.shoeWidth,
+            shoeSoleVariant = liveStyle.shoeSoleVariant
+        )
+        baseCutCache[id] = mergedBase
+        val effective = FashionTaxonomy.applyFitMode(mergedBase, mode, supportsFit = true)
+        scene.setGarmentStyle(id, effective)
+        scene.relaxCloth(id)
+        _uiState.update { st ->
+            st.copy(
+                garmentFits = st.garmentFits.toMutableMap().apply { put(id, mode) },
+                clothStyles = st.clothStyles.toMutableMap().apply { put(id, effective) }
+            )
+        }
+    }
+
+    fun setGarmentPattern(id: String, pattern: String) {
+        val stNow = _uiState.value
+        val item = stNow.clothingCatalog?.items?.firstOrNull { it.id == id } ?: return
+        pushUndo()
+        val current = stNow.clothStyles[id] ?: item.style ?: GarmentStyleSpec()
+        val nextSpec = current.copy(pattern = pattern)
+        baseCutCache[id] = (baseCutCache[id] ?: current).copy(pattern = pattern)
+        scene.setGarmentStyle(id, nextSpec)
+        _uiState.update { st ->
+            st.copy(clothStyles = st.clothStyles.toMutableMap().apply { put(id, nextSpec) })
+        }
+    }
+
+    fun setShoeSize(id: String, shoeSizeDelta: Float) {
+        val clamped = shoeSizeDelta.coerceIn(-0.08f, 0.12f)
+        val stNow = _uiState.value
+        val item = stNow.clothingCatalog?.items?.firstOrNull { it.id == id } ?: return
+        val current = stNow.clothStyles[id] ?: item.style ?: GarmentStyleSpec()
+        val nextSpec = current.copy(shoeSize = clamped)
+        baseCutCache[id] = (baseCutCache[id] ?: current).copy(shoeSize = clamped)
+        scene.setGarmentStyle(id, nextSpec)
+        _uiState.update { st ->
+            st.copy(clothStyles = st.clothStyles.toMutableMap().apply { put(id, nextSpec) })
+        }
+    }
+
+    fun setShoeWidth(id: String, width: String) {
+        val stNow = _uiState.value
+        val item = stNow.clothingCatalog?.items?.firstOrNull { it.id == id } ?: return
+        pushUndo()
+        val current = stNow.clothStyles[id] ?: item.style ?: GarmentStyleSpec()
+        val nextSpec = current.copy(shoeWidth = width)
+        baseCutCache[id] = (baseCutCache[id] ?: current).copy(shoeWidth = width)
+        scene.setGarmentStyle(id, nextSpec)
+        _uiState.update { st ->
+            st.copy(clothStyles = st.clothStyles.toMutableMap().apply { put(id, nextSpec) })
+        }
+    }
+
+    fun setShoeSoleVariant(id: String, soleVariant: String) {
+        val stNow = _uiState.value
+        val item = stNow.clothingCatalog?.items?.firstOrNull { it.id == id } ?: return
+        pushUndo()
+        val current = stNow.clothStyles[id] ?: item.style ?: GarmentStyleSpec()
+        val nextSpec = current.copy(shoeSoleVariant = soleVariant)
+        baseCutCache[id] = (baseCutCache[id] ?: current).copy(shoeSoleVariant = soleVariant)
+        scene.setGarmentStyle(id, nextSpec)
+        _uiState.update { st ->
+            st.copy(clothStyles = st.clothStyles.toMutableMap().apply { put(id, nextSpec) })
+        }
+    }
+
+    fun setGarmentMaterial(id: String, material: FabricMaterial) {
+        pushUndo()
+        val currentPhys = scene.getGarmentPhysics(id)
+        val nextPhys = material.toPhysicsSpec(currentPhys)
+        scene.setGarmentPhysics(id, nextPhys)
+        _uiState.update { st ->
+            st.copy(
+                garmentMaterials = st.garmentMaterials.toMutableMap().apply { put(id, material) },
+                clothPhysics = st.clothPhysics.toMutableMap().apply { put(id, nextPhys) }
+            )
+        }
+    }
+
+    fun applyOutfitTemplate(template: OutfitTemplate) {
+        if (!scene.ready) return
+        pushUndo()
+        val collection = _uiState.value.collectionGender
+        val itemIds = template.itemsFor(collection)
+        val nextFits = itemIds.associateWith { id -> template.fitModes[id] ?: GarmentFitMode.DEFAULT }
+        val resolvedStyles = mutableMapOf<String, GarmentStyleSpec>()
+        val catalogById = _uiState.value.clothingCatalog?.items?.associateBy { it.id }.orEmpty()
+        for (id in itemIds) {
+            val item = catalogById[id]
+            val base = template.styles[id] ?: item?.style ?: GarmentStyleSpec()
+            baseCutCache[id] = base
+            val supports = item?.let { FashionTaxonomy.supportsFit(it) } ?: false
+            resolvedStyles[id] = FashionTaxonomy.applyFitMode(base, nextFits[id] ?: GarmentFitMode.NORMAL, supports)
+        }
+        _uiState.update {
+            it.copy(
+                isBusy = true,
+                activeTemplateId = template.id,
+                activeLookId = template.id,
+                focusedGarmentId = itemIds.firstOrNull(),
+                garmentFits = nextFits,
+                statusMessage = Strings.t(it.lang, "clothLoading")
+            )
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            scene.applyCuratedOutfit(
+                ids = itemIds,
+                colors = template.colors,
+                styles = resolvedStyles,
+                physics = template.physics
+            )
+            syncStateFromScene(status = null, isBusy = false)
+        }
+    }
+
+    fun saveCurrentCharacter(name: String, thumbnail: Bitmap?) {
+        val st = _uiState.value
+        val settingsJson = buildSettingsJson()
+        val fitMap = st.wornOutfit.associateWith { id -> (st.garmentFits[id] ?: GarmentFitMode.NORMAL).id }
+        val matMap = st.garmentMaterials.mapValues { (_, m) -> m.id }
+        val styleMap = st.wornOutfit.mapNotNull { id ->
+            (st.clothStyles[id] ?: scene.clothStyles[id])?.let { id to it }
+        }.toMap()
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                localStore.save(
+                    name = name,
+                    sex = st.sex,
+                    stageMoodId = st.stageMood.id,
+                    lookId = st.activeLookId,
+                    settingsJson = settingsJson,
+                    thumbnail = thumbnail,
+                    collection = st.collectionGender.id,
+                    fitModes = fitMap,
+                    materialOverrides = matMap,
+                    styleTag = st.filterStyle?.id,
+                    occasionTag = st.filterOccasion?.id,
+                    accessories = st.accessories.values.toList(),
+                    selectedCuts = st.selectedCuts,
+                    selectedTreatments = st.selectedTreatments,
+                    garmentStyles = styleMap,
+                    tattoos = st.tattoos.values.toList()
+                )
+            }.onSuccess {
+                val updated = localStore.listAll()
+                _uiState.update {
+                    it.copy(
+                        savedCharacters = updated,
+                        exportStatus = Strings.t(it.lang, "snapshotSavedSlotOk")
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(exportStatus = err.message ?: Strings.t(it.lang, "snapshotSaveErr"))
+                }
+            }
+        }
+    }
+
+    fun renameSavedCharacter(id: String, newName: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val updated = localStore.rename(id, newName)
+            _uiState.update { it.copy(savedCharacters = updated) }
+        }
+    }
+
+    fun duplicateSavedCharacter(id: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            localStore.duplicate(id)
+            val updated = localStore.listAll()
+            _uiState.update { it.copy(savedCharacters = updated) }
+        }
+    }
+
+    fun loadSavedCharacter(id: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val meta = localStore.listAll().firstOrNull { it.id == id } ?: return@launch
+            val raw = localStore.loadSettingsJson(id) ?: return@launch
+            pushUndo()
+            val mood = StageMood.fromId(meta.stageMoodId)
+            val collection = CollectionGender.fromId(meta.collection)
+            val restoredFits = meta.fitModes.mapValues { (_, v) -> GarmentFitMode.fromId(v) }
+            val restoredMats = meta.materialOverrides.mapNotNull { (k, v) ->
+                FabricMaterial.fromId(v)?.let { k to it }
+            }.toMap()
+            scene.stageMood = mood
+            _uiState.update {
+                it.copy(
+                    isBusy = true,
+                    activeLookId = meta.lookId,
+                    stageMood = mood,
+                    collectionGender = collection,
+                    garmentFits = restoredFits,
+                    garmentMaterials = restoredMats,
+                    statusMessage = Strings.t(it.lang, "loading")
+                )
+            }
+            try {
+                val settings = SettingsCodec.parseSettingsJson(raw, CharacterModel.SLIDER_IDS)
+                scene.applySettings(settings)
+                // Re-apply saved cuts, treatments, patterns, footwear sizing/width/sole, and fit adjustments onto the actual 3D meshes
+                val byId = scene.clothingCatalog?.items?.associateBy { it.id }.orEmpty()
+                val allIds = (
+                    restoredFits.keys +
+                        meta.selectedCuts.keys +
+                        meta.selectedTreatments.keys +
+                        meta.garmentStyles.keys
+                    ).distinct()
+                val restoredStyles = LinkedHashMap<String, GarmentStyleSpec>()
+                for (gid in allIds) {
+                    val item = byId[gid] ?: continue
+                    val savedStyle = meta.garmentStyles[gid]
+                    val cutId = meta.selectedCuts[gid]
+                    val cutDef = cutId?.let { CatalogueHierarchy.cutById(it) }
+                    val treatments = meta.selectedTreatments[gid] ?: savedStyle?.treatments.orEmpty()
+                    val baseFromItem = savedStyle ?: item.style ?: GarmentStyleSpec()
+                    val base = (if (savedStyle == null && cutDef != null) {
+                        cutDef.toBaseStyleSpec(baseFromItem)
+                    } else {
+                        baseFromItem
+                    }).copy(treatments = treatments)
+                    baseCutCache[gid] = base
+                    val fit = restoredFits[gid] ?: GarmentFitMode.fromId(base.fitMode)
+                    val effective = if (savedStyle != null) {
+                        base.copy(fitMode = if (FashionTaxonomy.supportsFit(item)) fit.id else "normal")
+                    } else {
+                        FashionTaxonomy.applyFitMode(base, fit, FashionTaxonomy.supportsFit(item))
+                    }
+                    restoredStyles[gid] = effective
+                    scene.setGarmentStyle(gid, effective)
+                }
+                for ((gid, mat) in restoredMats) {
+                    scene.setGarmentPhysics(gid, mat.toPhysicsSpec(scene.getGarmentPhysics(gid)))
+                }
+                scene.setAccessories(meta.accessories)
+                scene.setTattoos(meta.tattoos)
+                scene.selectedGarmentId = null
+                syncStateFromScene(status = null, isBusy = false)
+                _uiState.update {
+                    it.copy(
+                        selectedGarmentId = null,
+                        accessories = meta.accessories.associateBy { a -> a.slot },
+                        selectedCuts = meta.selectedCuts,
+                        selectedTreatments = meta.selectedTreatments,
+                        clothStyles = it.clothStyles + restoredStyles,
+                        tattoos = meta.tattoos.associateBy { t -> t.zone },
+                        exportStatus = Strings.t(it.lang, "exLoaded")
+                    )
+                }
+                persistWardrobePrefs()
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        exportStatus = e.message ?: "Failed to load saved look"
+                    )
+                }
+            }
+        }
+    }
+
+    fun deleteSavedCharacter(id: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            localStore.delete(id)
+            val updated = localStore.listAll()
+            _uiState.update { it.copy(savedCharacters = updated) }
+        }
     }
 
     fun setSex(sex: String) {
@@ -788,14 +1549,23 @@ class CharacterViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun wearItem(id: String) {
-        _uiState.update {
-            it.copy(
+        pushUndo()
+        _uiState.update { st ->
+            // Mandatory rule: Normal is always default selection when a garment is first added
+            val nextFits = st.garmentFits.toMutableMap().apply {
+                if (id !in this) put(id, GarmentFitMode.DEFAULT)
+            }
+            st.copy(
                 isBusy = true,
                 focusedGarmentId = id,
                 activeLookId = null,
-                statusMessage = Strings.t(it.lang, "clothLoading")
+                activeTemplateId = null,
+                garmentFits = nextFits,
+                recentlyViewedIds = (listOf(id) + st.recentlyViewedIds.filterNot { it == id }).take(12),
+                statusMessage = Strings.t(st.lang, "clothLoading")
             )
         }
+        persistWardrobePrefs()
         viewModelScope.launch(Dispatchers.IO) {
             scene.wearItem(id)
             syncStateFromScene(status = null, isBusy = false)
@@ -803,7 +1573,17 @@ class CharacterViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun removeOutfitItem(id: String) {
-        _uiState.update { it.copy(activeLookId = null) }
+        pushUndo()
+        if (scene.selectedGarmentId == id) {
+            scene.selectedGarmentId = null
+        }
+        _uiState.update {
+            it.copy(
+                selectedGarmentId = if (it.selectedGarmentId == id) null else it.selectedGarmentId,
+                activeLookId = null,
+                activeTemplateId = null
+            )
+        }
         viewModelScope.launch(Dispatchers.IO) {
             scene.removeItem(id)
             syncStateFromScene(status = null, isBusy = false)
@@ -840,6 +1620,7 @@ class CharacterViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun setShirtStyle(id: String, spec: GarmentStyleSpec) {
+        baseCutCache[id] = spec
         scene.setGarmentStyle(id, spec)
         _uiState.update { st ->
             st.copy(clothStyles = st.clothStyles.toMutableMap().apply { put(id, spec) })
@@ -931,8 +1712,46 @@ class CharacterViewModel(application: Application) : AndroidViewModel(applicatio
         _uiState.update { it.copy(idleVary = on) }
     }
 
+    fun setTurntableEnabled(enabled: Boolean) {
+        scene.turntableEnabled = enabled
+        _uiState.update { it.copy(turntableEnabled = enabled) }
+    }
+
+    fun toggleTurntable() {
+        setTurntableEnabled(!_uiState.value.turntableEnabled)
+    }
+
+    fun setTattoo(selection: TattooSelection) {
+        scene.setTattoo(selection)
+        _uiState.update { st ->
+            st.copy(tattoos = st.tattoos + (selection.zone to selection))
+        }
+        persistWardrobePrefs()
+    }
+
+    fun removeTattoo(zone: TattooZone) {
+        scene.removeTattoo(zone)
+        _uiState.update { st ->
+            st.copy(tattoos = st.tattoos - zone)
+        }
+        persistWardrobePrefs()
+    }
+
+    fun clearTattoos() {
+        scene.clearTattoos()
+        _uiState.update { it.copy(tattoos = emptyMap()) }
+        persistWardrobePrefs()
+    }
+
     fun resetAll() {
-        _uiState.update { it.copy(isBusy = true, statusMessage = Strings.t(it.lang, "loading")) }
+        scene.selectedGarmentId = null
+        _uiState.update {
+            it.copy(
+                isBusy = true,
+                selectedGarmentId = null,
+                statusMessage = Strings.t(it.lang, "loading")
+            )
+        }
         viewModelScope.launch(Dispatchers.IO) {
             scene.resetAll()
             syncStateFromScene(status = null, isBusy = false)

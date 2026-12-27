@@ -40,7 +40,20 @@ data class GarmentStyleSpec(
     val hemFlare: Float = 0f,
     val pattern: String = "solid",
     val patternScale: Float = 12f,
-    val styleNote: String? = null
+    val styleNote: String? = null,
+    val cutId: String = "default",
+    val treatments: List<String> = emptyList(),
+    val thighScale: Float = 0f,
+    val kneeScale: Float = 0f,
+    val ankleScale: Float = 0f,
+    val riseDelta: Float = 0f,
+    val stackAmt: Float = 0f,
+    val pocketBulge: Float = 0f,
+    val pleatAmt: Float = 0f,
+    val fitMode: String = "normal",
+    val shoeSize: Float = 0f,
+    val shoeWidth: String = "standard",
+    val shoeSoleVariant: String = "standard"
 )
 
 @Serializable

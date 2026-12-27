@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.opengl.GLES30
 import android.opengl.GLSurfaceView
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import com.example.core.animation.HairCollider
 import com.example.core.character.CharacterModel
@@ -18,6 +20,7 @@ import java.nio.IntBuffer
 import java.util.Collections
 import java.util.IdentityHashMap
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executors
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
@@ -33,19 +36,26 @@ class CharacterGlRenderer(
 
     private var charProgram = 0
     private var floorProgram = 0
+    private var backdropProgram = 0
     private var poreTexId = 0
     private var hairMapTexId = 0
+    private var weaveTexId = 0
     private var boneTexId = 0
     private var boneTexHeight = 0
     private var msaaSamples = 0
 
     private var floorVbo = 0
     private var floorVao = 0
+    private var backdropVbo = 0
+    private var backdropVao = 0
 
     private var viewportW = 1
     private var viewportH = 1
     private var lastFrameNs = 0L
     private var statsTickCounter = 0
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val pendingSnapshots = ConcurrentLinkedQueue<(Bitmap) -> Unit>()
 
     private data class GlPartBuffers(
         val vao: Int,
@@ -58,6 +68,8 @@ class CharacterGlRenderer(
         val ccEdgeVbo: Int,
         val colorVbo: Int,
         val ibo: Int,
+        var posCapFloats: Int = 0,
+        var nrmCapFloats: Int = 0,
         var uploadedGeomRev: Int = -1,
         var uploadedIdxRev: Int = -1,
         var uploadedSkinRev: Int = -1,
@@ -78,22 +90,29 @@ class CharacterGlRenderer(
     private val decodeExecutor = Executors.newFixedThreadPool(2) { r ->
         Thread(r, "glb-tex-decode").apply { isDaemon = true }
     }
-    private val charUniforms = HashMap<String, Int>(64)
-    private val floorUniforms = HashMap<String, Int>(8)
+    private val charUniforms = HashMap<String, Int>(80)
+    private val floorUniforms = HashMap<String, Int>(12)
+    private val backdropUniforms = HashMap<String, Int>(8)
     private val hairCapFlatA = FloatArray(HairCollider.CAPSULES.size * 3)
     private val hairCapFlatB = FloatArray(HairCollider.CAPSULES.size * 3)
 
     private var poreDetailUploaded = false
     private var hairMapUploaded = false
+    private var weaveMapUploaded = false
     private var uploadsThisFrame = 0
     private var scratchFloatBuf: FloatBuffer? = null
     private var scratchBoneBuf: FloatBuffer? = null
     private var scratchTexBuf: ByteBuffer? = null
+    private var snapshotBuf: ByteBuffer? = null
 
     private val identityMat = QMath.mat4Identity()
 
+    fun requestSnapshot(onCaptured: (Bitmap) -> Unit) {
+        pendingSnapshots.add(onCaptured)
+    }
+
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-        GLES30.glClearColor(0.035f, 0.039f, 0.059f, 1f)
+        GLES30.glClearColor(0.015f, 0.018f, 0.032f, 1f)
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         GLES30.glDepthFunc(GLES30.GL_LEQUAL)
         GLES30.glDepthMask(true)
@@ -102,11 +121,11 @@ class CharacterGlRenderer(
         GLES30.glGetIntegerv(GLES30.GL_SAMPLES, samples, 0)
         msaaSamples = samples[0]
 
-        // Compile only the lightweight floor shader on surface creation so the first swap
-        // completes immediately without blocking window/surface synchronization.
         charProgram = 0
         charUniforms.clear()
         floorUniforms.clear()
+        backdropUniforms.clear()
+        backdropProgram = buildProgram(Shaders.BACKDROP_VERTEX_SHADER, Shaders.BACKDROP_FRAGMENT_SHADER)
         floorProgram = buildProgram(Shaders.FLOOR_VERTEX_SHADER, Shaders.FLOOR_FRAGMENT_SHADER)
 
         poreTexId = createPlaceholderNormalTexture()
@@ -117,9 +136,14 @@ class CharacterGlRenderer(
         hairMapUploaded = false
         Shaders.warmHairTextureAsync()
 
+        weaveTexId = createPlaceholderWeaveTexture()
+        weaveMapUploaded = false
+        Shaders.warmFabricWeaveAsync()
+
         boneTexId = createEmptyTexture()
         boneTexHeight = 0
 
+        setupBackdrop()
         setupFloor()
         partBuffers.clear()
         textureCache.clear()
@@ -132,13 +156,19 @@ class CharacterGlRenderer(
         decodedImages.clear()
         charUniforms.clear()
         floorUniforms.clear()
+        backdropUniforms.clear()
+        pendingSnapshots.clear()
         charProgram = 0
         floorProgram = 0
+        backdropProgram = 0
         poreTexId = 0
         hairMapTexId = 0
+        weaveTexId = 0
         boneTexId = 0
         floorVao = 0
         floorVbo = 0
+        backdropVao = 0
+        backdropVbo = 0
         decodeExecutor.shutdownNow()
     }
 
@@ -154,15 +184,17 @@ class CharacterGlRenderer(
         lastFrameNs = now
         uploadsThisFrame = 0
 
-        // Ensure depth writes are enabled before clearing the depth buffer
         GLES30.glDepthMask(true)
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
 
         val aspect = viewportW.toFloat() / viewportH.toFloat()
         scene.camera.updateMatrices(aspect)
 
+        val mood = scene.stageMood
+        drawBackdrop(mood)
+
         if (!scene.ready) {
-            drawFloor(scene.camera.vpMatrix, floatArrayOf(0f, 0f))
+            drawFloor(scene.camera.vpMatrix, floatArrayOf(0f, 0f), mood)
             return
         }
 
@@ -172,7 +204,7 @@ class CharacterGlRenderer(
         }
 
         if (snap == null) {
-            drawFloor(scene.camera.vpMatrix, floatArrayOf(0f, 0f))
+            drawFloor(scene.camera.vpMatrix, floatArrayOf(0f, 0f), mood)
             return
         }
 
@@ -193,11 +225,18 @@ class CharacterGlRenderer(
                 hairMapUploaded = true
             }
         }
+        if (!weaveMapUploaded) {
+            Shaders.cachedWeaveBytes?.let { bytes ->
+                uploadWeaveTextureBytes(bytes)
+                weaveMapUploaded = true
+            }
+        }
 
         val camPos = scene.camera.eyePosition()
+        val activeMood = snap.stageMood
 
-        // 1. Floor grid + contact shadow
-        drawFloor(scene.camera.vpMatrix, snap.pelvisXZ)
+        // 1. Mood-aware floor grid + contact shadow
+        drawFloor(scene.camera.vpMatrix, snap.pelvisXZ, activeMood)
 
         // 2. Character passes
         uploadBoneTexture(snap.boneMatrices, snap.boneCount)
@@ -207,6 +246,19 @@ class CharacterGlRenderer(
         GLES30.glUniformMatrix4fv(charLoc("uView"), 1, false, scene.camera.viewMatrix, 0)
         GLES30.glUniformMatrix4fv(charLoc("uProj"), 1, false, scene.camera.projMatrix, 0)
         GLES30.glUniform3f(charLoc("uCamPos"), camPos[0], camPos[1], camPos[2])
+
+        // Stage Mood 3-point lighting & environment uniforms
+        GLES30.glUniform3f(charLoc("uKeyDir"), activeMood.keyDir[0], activeMood.keyDir[1], activeMood.keyDir[2])
+        GLES30.glUniform3f(charLoc("uKeyCol"), activeMood.keyCol[0], activeMood.keyCol[1], activeMood.keyCol[2])
+        GLES30.glUniform3f(charLoc("uFillDir"), activeMood.fillDir[0], activeMood.fillDir[1], activeMood.fillDir[2])
+        GLES30.glUniform3f(charLoc("uFillCol"), activeMood.fillCol[0], activeMood.fillCol[1], activeMood.fillCol[2])
+        GLES30.glUniform3f(charLoc("uRimDir"), activeMood.rimDir[0], activeMood.rimDir[1], activeMood.rimDir[2])
+        GLES30.glUniform3f(charLoc("uRimCol"), activeMood.rimCol[0], activeMood.rimCol[1], activeMood.rimCol[2])
+        GLES30.glUniform3f(charLoc("uSkyCol"), activeMood.skyCol[0], activeMood.skyCol[1], activeMood.skyCol[2])
+        GLES30.glUniform3f(charLoc("uGndCol"), activeMood.gndCol[0], activeMood.gndCol[1], activeMood.gndCol[2])
+        GLES30.glUniform3f(charLoc("uEnvTop"), activeMood.envTop[0], activeMood.envTop[1], activeMood.envTop[2])
+        GLES30.glUniform3f(charLoc("uEnvBot"), activeMood.envBot[0], activeMood.envBot[1], activeMood.envBot[2])
+        GLES30.glUniform1f(charLoc("uExposure"), activeMood.exposure)
 
         GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, boneTexId)
@@ -221,6 +273,11 @@ class CharacterGlRenderer(
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, hairMapTexId)
         GLES30.glUniform1i(charLoc("uHairMapTex"), 6)
         GLES30.glUniform1i(charLoc("uHasHairMapTex"), 1)
+
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE7)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, weaveTexId)
+        GLES30.glUniform1i(charLoc("uWeaveTex"), 7)
+        GLES30.glUniform1i(charLoc("uHasWeaveTex"), if (weaveMapUploaded) 1 else 0)
 
         GLES30.glUniform1f(charLoc("uCcPoreRepeat"), Shaders.PORE_REPEAT)
         GLES30.glUniform1f(charLoc("uCcPoreStrength"), Shaders.PORE_STRENGTH)
@@ -246,12 +303,25 @@ class CharacterGlRenderer(
         GLES30.glUniform3f(charLoc("uScalpHairColor"), scalpHairLin[0], scalpHairLin[1], scalpHairLin[2])
         GLES30.glUniform4f(charLoc("uHairShaderParams"), snap.hairShine, 0.85f, 0.14f, 1.0f)
 
-        // Pass A: Solid & standard cutout non-hair geometry (body, clothes, eyes, brows, lashes)
+        // Dermis-layer multi-zone tattoo uniforms
+        val tat = snap.tattooState
+        GLES30.glUniform1i(charLoc("uTattooZoneMask"), tat.zoneMask)
+        GLES30.glUniform1i(charLoc("uTattooMotifPack"), tat.motifPack)
+        if (tat.zoneMask != 0) {
+            val inkLin = SettingsCodec.hexToLinear(tat.inkHex)
+            GLES30.glUniform4f(charLoc("uTattooInk"), inkLin[0], inkLin[1], inkLin[2], tat.opacity)
+            GLES30.glUniform1f(charLoc("uTattooScale"), tat.scale)
+            GLES30.glUniform4f(charLoc("uBodyMetrics"), snap.bodyMinY, snap.bodyHeight, snap.bodyArmSplitX, 0f)
+        }
+
+        val selectedId = snap.selectedGarmentId
+
+        // Pass A: Solid & standard cutout non-hair geometry
         for (item in snap.drawList) {
             val mat = item.part.material
             val isLateBlend = (mat.alphaMode == "BLEND" || mat.name == "Cornea")
             if (item.part.kind != "hair" && !isLateBlend) {
-                drawPart(item, snap.hairCollideEnabled, hairPass = 0)
+                drawPart(item, snap.hairCollideEnabled, hairPass = 0, selectedGarmentId = selectedId)
             }
         }
 
@@ -261,7 +331,7 @@ class CharacterGlRenderer(
         }
         for (item in snap.drawList) {
             if (item.part.kind == "hair" && item.part.hairTier != HairCardBuilder.TIER_FLYAWAY) {
-                drawPart(item, snap.hairCollideEnabled, hairPass = 1)
+                drawPart(item, snap.hairCollideEnabled, hairPass = 1, selectedGarmentId = selectedId)
             }
         }
         if (msaaSamples > 0) {
@@ -271,7 +341,7 @@ class CharacterGlRenderer(
         // Pass B2 (CC4 Smart Hair Pass 2): Feathered Strand Edges & Flyaways (Double-Sided, Depth Write OFF)
         for (item in snap.drawList) {
             if (item.part.kind == "hair") {
-                drawPart(item, snap.hairCollideEnabled, hairPass = 2)
+                drawPart(item, snap.hairCollideEnabled, hairPass = 2, selectedGarmentId = selectedId)
             }
         }
 
@@ -280,30 +350,91 @@ class CharacterGlRenderer(
             val mat = item.part.material
             val isLateBlend = (mat.alphaMode == "BLEND" || mat.name == "Cornea")
             if (item.part.kind != "hair" && isLateBlend) {
-                drawPart(item, snap.hairCollideEnabled, hairPass = 0)
+                drawPart(item, snap.hairCollideEnabled, hairPass = 0, selectedGarmentId = selectedId)
             }
         }
 
         GLES30.glDepthMask(true)
         GLES30.glDisable(GLES30.GL_BLEND)
+
+        if (!pendingSnapshots.isEmpty()) {
+            val bmp = readFramebufferBitmap()
+            while (true) {
+                val cb = pendingSnapshots.poll() ?: break
+                mainHandler.post { cb(bmp) }
+            }
+        }
     }
 
-    private fun drawFloor(vp: FloatArray, charXZ: FloatArray) {
+    private fun readFramebufferBitmap(): Bitmap {
+        val w = viewportW.coerceAtLeast(1)
+        val h = viewportH.coerceAtLeast(1)
+        val byteSize = w * h * 4
+        val buf = snapshotBuf?.takeIf { it.capacity() >= byteSize }
+            ?: ByteBuffer.allocateDirect(byteSize).order(ByteOrder.nativeOrder()).also { snapshotBuf = it }
+        buf.clear()
+        GLES30.glReadPixels(0, 0, w, h, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, buf)
+        buf.rewind()
+
+        val raw = IntArray(w * h)
+        val out = IntArray(w * h)
+        buf.asIntBuffer().get(raw)
+        // Convert GL bottom-up RGBA bytes to Android top-down ARGB_8888 (opaque alpha)
+        for (y in 0 until h) {
+            val srcRow = (h - 1 - y) * w
+            val dstRow = y * w
+            for (x in 0 until w) {
+                val abgr = raw[srcRow + x]
+                val r = abgr and 0xFF
+                val g = (abgr shr 8) and 0xFF
+                val b = (abgr shr 16) and 0xFF
+                out[dstRow + x] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+            }
+        }
+        return Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888)
+    }
+
+    private fun drawBackdrop(mood: StageMood) {
         GLES30.glDisable(GLES30.GL_CULL_FACE)
         GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        GLES30.glDepthMask(false)
+        GLES30.glUseProgram(backdropProgram)
+        GLES30.glUniform3f(backdropLoc("uBgTop"), mood.bgTop[0], mood.bgTop[1], mood.bgTop[2])
+        GLES30.glUniform3f(backdropLoc("uBgMid"), mood.bgMid[0], mood.bgMid[1], mood.bgMid[2])
+        GLES30.glUniform3f(backdropLoc("uBgBot"), mood.bgBot[0], mood.bgBot[1], mood.bgBot[2])
+        GLES30.glUniform3f(backdropLoc("uGlowCol"), mood.floorGlowCol[0], mood.floorGlowCol[1], mood.floorGlowCol[2])
+        GLES30.glBindVertexArray(backdropVao)
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
+        GLES30.glBindVertexArray(0)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+        GLES30.glDepthMask(true)
+    }
+
+    private fun drawFloor(vp: FloatArray, charXZ: FloatArray, mood: StageMood) {
+        GLES30.glDisable(GLES30.GL_CULL_FACE)
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
         GLES30.glDepthMask(true)
         GLES30.glUseProgram(floorProgram)
         GLES30.glUniformMatrix4fv(floorLoc("uVP"), 1, false, vp, 0)
         GLES30.glUniform2f(floorLoc("uCharXZ"), charXZ[0], charXZ[1])
+        GLES30.glUniform3f(floorLoc("uFloorCol"), mood.floorCol[0], mood.floorCol[1], mood.floorCol[2])
+        GLES30.glUniform3f(floorLoc("uGridCol"), mood.gridCol[0], mood.gridCol[1], mood.gridCol[2])
+        GLES30.glUniform3f(floorLoc("uGridAccentCol"), mood.gridAccentCol[0], mood.gridAccentCol[1], mood.gridAccentCol[2])
+        GLES30.glUniform3f(floorLoc("uGlowCol"), mood.floorGlowCol[0], mood.floorGlowCol[1], mood.floorGlowCol[2])
+        GLES30.glUniform1f(floorLoc("uShadowStrength"), mood.shadowStrength)
         GLES30.glBindVertexArray(floorVao)
         GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
         GLES30.glBindVertexArray(0)
+        GLES30.glDisable(GLES30.GL_BLEND)
     }
 
     private fun drawPart(
         item: CharacterScene.RenderPartDrawData,
         hairCollideEnabled: Boolean,
-        hairPass: Int
+        hairPass: Int,
+        selectedGarmentId: String? = null
     ) {
         val part = item.part
         val mat = part.material
@@ -336,9 +467,10 @@ class CharacterGlRenderer(
         val positions = item.positions
         val normals = item.normals
 
-        if (proxy != null || !buf.uploadedProxy && buf.uploadedGeomRev != part.geomRevision || buf.uploadedProxy) {
-            uploadFloatVbo(buf.posVbo, positions)
-            uploadFloatVbo(buf.nrmVbo, normals)
+        // Use glBufferSubData when capacity matches to avoid per-frame GPU reallocations on cloth
+        if (proxy != null || (!buf.uploadedProxy && buf.uploadedGeomRev != part.geomRevision) || buf.uploadedProxy) {
+            buf.posCapFloats = uploadDynamicFloatVbo(buf.posVbo, positions, buf.posCapFloats)
+            buf.nrmCapFloats = uploadDynamicFloatVbo(buf.nrmVbo, normals, buf.nrmCapFloats)
             buf.uploadedGeomRev = part.geomRevision
             buf.uploadedProxy = (proxy != null)
         }
@@ -370,7 +502,6 @@ class CharacterGlRenderer(
         val isSkinned = if (proxy == null && part.primitive.skinIndices != null) 1 else 0
         GLES30.glUniform1i(charLoc("uIsSkinned"), isSkinned)
 
-        // Hair collision uniforms (6 capsules: head, chest/neck, L/R collarbones, L/R upper arms)
         val hc = item.hairCollider
         val useHairCollide = (part.kind == "hair" && hairCollideEnabled && hc != null && hc.ok && proxy == null)
         GLES30.glUniform1i(charLoc("uIsHair"), if (part.kind == "hair") 1 else 0)
@@ -390,7 +521,6 @@ class CharacterGlRenderer(
             GLES30.glUniform1fv(charLoc("uCapR"), capCount, hc.radii, 0)
         }
 
-        // Colors & Tint
         val gain = if (mat.tintGain > 0f) mat.tintGain else 1f
         val primaryLin = part.primaryHex?.let { SettingsCodec.hexToLinear(it) }
             ?: floatArrayOf(mat.baseColorFactor[0], mat.baseColorFactor[1], mat.baseColorFactor[2])
@@ -433,10 +563,15 @@ class CharacterGlRenderer(
         GLES30.glUniform1f(charLoc("uCcLining"), mat.tintLining.coerceIn(0f, 1f))
         GLES30.glUniform1i(charLoc("uPatternMode"), part.patternMode)
         GLES30.glUniform1f(charLoc("uPatternScale"), part.patternScale)
+        GLES30.glUniform1i(charLoc("uTreatmentMask"), part.treatmentMask)
+        GLES30.glUniform1i(charLoc("uFabricWeaveKind"), part.fabricWeaveKind)
+        val isHighlighted = part.kind == "clothing" &&
+            selectedGarmentId != null &&
+            part.clothingId == selectedGarmentId
+        GLES30.glUniform1f(charLoc("uSelectHighlight"), if (isHighlighted) 1f else 0f)
         val gb = part.garmentBounds
         GLES30.glUniform4f(charLoc("uGarmentBounds"), gb.minY, gb.height, gb.torsoHalfW, gb.centerZ)
 
-        // Textures (use coverage-preserving mipmaps on hair/cutout base textures so strands never fade at distance)
         bindGlbTexture(part, mat.baseColorTexIndex, 0, true, isCutout || part.kind == "hair", "uHasBaseTex", "uBaseTex")
         bindGlbTexture(part, mat.normalTexIndex, 2, false, false, "uHasNormalTex", "uNormalTex")
         bindGlbTexture(part, mat.ccRegionsTexIndex, 4, false, false, "uHasRegionsTex", "uRegionsTex")
@@ -551,10 +686,6 @@ class CharacterGlRenderer(
         return id
     }
 
-    /**
-     * Generates coverage-preserving alpha mipmaps so thin hair strands do not average out
-     * and disappear at grazing angles or camera distances.
-     */
     private fun uploadRgbaWithAlphaMipPreservation(
         texId: Int,
         width: Int,
@@ -607,7 +738,6 @@ class CharacterGlRenderer(
                     val a11 = curBytes[i11 + 3].toInt() and 0xFF
                     val aAvg = (a00 + a10 + a01 + a11) * 0.25f
                     val aMax = max(max(a00, a10), max(a01, a11)).toFloat()
-                    // Blend average & max to preserve thin strand coverage across mip levels
                     val preserved = (aAvg * 0.58f + aMax * 0.45f).roundToInt().coerceIn(0, 255)
                     nextBytes[dst + 3] = preserved.toByte()
                 }
@@ -621,11 +751,7 @@ class CharacterGlRenderer(
 
     private fun createPlaceholderNormalTexture(): Int {
         val bb = ByteBuffer.allocateDirect(4).apply {
-            put(128.toByte())
-            put(128.toByte())
-            put(255.toByte())
-            put(128.toByte())
-            position(0)
+            put(128.toByte()); put(128.toByte()); put(255.toByte()); put(128.toByte()); position(0)
         }
         val id = createEmptyTexture()
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, id)
@@ -639,11 +765,7 @@ class CharacterGlRenderer(
 
     private fun createPlaceholderHairTexture(): Int {
         val bb = ByteBuffer.allocateDirect(4).apply {
-            put(128.toByte())
-            put(255.toByte())
-            put(128.toByte())
-            put(255.toByte())
-            position(0)
+            put(128.toByte()); put(255.toByte()); put(128.toByte()); put(255.toByte()); position(0)
         }
         val id = createEmptyTexture()
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, id)
@@ -683,6 +805,35 @@ class CharacterGlRenderer(
             GLES30.GL_RGBA8,
             bytes
         )
+    }
+
+    private fun createPlaceholderWeaveTexture(): Int {
+        val bb = ByteBuffer.allocateDirect(4).apply {
+            put(128.toByte()); put(128.toByte()); put(128.toByte()); put(128.toByte()); position(0)
+        }
+        val id = createEmptyTexture()
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, id)
+        GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, 1, 1, 0, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, bb)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_REPEAT)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_REPEAT)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        return id
+    }
+
+    private fun uploadWeaveTextureBytes(bytes: ByteArray) {
+        val bb = ByteBuffer.allocateDirect(bytes.size).apply { put(bytes); position(0) }
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, weaveTexId)
+        GLES30.glTexImage2D(
+            GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8,
+            Shaders.WEAVE_TEX_SIZE, Shaders.WEAVE_TEX_SIZE, 0,
+            GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, bb
+        )
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_REPEAT)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_REPEAT)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR_MIPMAP_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
     }
 
     private fun uploadBoneTexture(mats: FloatArray, boneCount: Int) {
@@ -736,47 +887,39 @@ class CharacterGlRenderer(
 
         GLES30.glBindVertexArray(vao)
 
-        // 0: Position (dynamic)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, posVbo)
         GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 0, 0)
         GLES30.glEnableVertexAttribArray(0)
 
-        // 1: Normal (dynamic)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, nrmVbo)
         GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, 0, 0)
         GLES30.glEnableVertexAttribArray(1)
 
-        // 2: UV
         val uvs = p.uvs ?: FloatArray(vCount * 2)
         uploadStaticFloatVbo(uvVbo, uvs)
         GLES30.glVertexAttribPointer(2, 2, GLES30.GL_FLOAT, false, 0, 0)
         GLES30.glEnableVertexAttribArray(2)
 
-        // 3: JOINTS_0 (as float4 for clean shader binding)
         val joints = p.skinIndices?.let { FloatArray(it.size) { k -> it[k].toFloat() } } ?: FloatArray(vCount * 4)
         uploadStaticFloatVbo(jointsVbo, joints)
         GLES30.glVertexAttribPointer(3, 4, GLES30.GL_FLOAT, false, 0, 0)
         GLES30.glEnableVertexAttribArray(3)
 
-        // 4: WEIGHTS_0
         val weights = p.skinWeights ?: FloatArray(vCount * 4) { k -> if (k % 4 == 0) 1f else 0f }
         uploadStaticFloatVbo(weightsVbo, weights)
         GLES30.glVertexAttribPointer(4, 4, GLES30.GL_FLOAT, false, 0, 0)
         GLES30.glEnableVertexAttribArray(4)
 
-        // 5: _CCHAIR
-        val ccHair = p.ccHair ?: FloatArray(vCount) { 0.1f }
-        uploadStaticFloatVbo(ccHairVbo, ccHair)
+        val ccH = p.ccHair ?: FloatArray(vCount) { 0.1f }
+        uploadStaticFloatVbo(ccHairVbo, ccH)
         GLES30.glVertexAttribPointer(5, 1, GLES30.GL_FLOAT, false, 0, 0)
         GLES30.glEnableVertexAttribArray(5)
 
-        // 6: _CCEDGE
-        val ccEdge = p.ccEdge ?: FloatArray(vCount) { 1.0f }
-        uploadStaticFloatVbo(ccEdgeVbo, ccEdge)
+        val ccE = p.ccEdge ?: FloatArray(vCount) { 1.0f }
+        uploadStaticFloatVbo(ccEdgeVbo, ccE)
         GLES30.glVertexAttribPointer(6, 1, GLES30.GL_FLOAT, false, 0, 0)
         GLES30.glEnableVertexAttribArray(6)
 
-        // 7: COLOR_0 RGBA (R=AO, G=PhysicsPin, B=Tier, A=EdgeSoftness)
         val cols = p.vertexColors ?: FloatArray(vCount * 4) { 1.0f }
         uploadStaticFloatVbo(colorVbo, cols)
         GLES30.glVertexAttribPointer(7, 4, GLES30.GL_FLOAT, false, 0, 0)
@@ -797,14 +940,20 @@ class CharacterGlRenderer(
         GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, data.size * 4, bb, GLES30.GL_STATIC_DRAW)
     }
 
-    private fun uploadFloatVbo(vbo: Int, data: FloatArray) {
+    private fun uploadDynamicFloatVbo(vbo: Int, data: FloatArray, currentCapFloats: Int): Int {
         val fb = scratchFloatBuf?.takeIf { it.capacity() >= data.size }
             ?: ByteBuffer.allocateDirect(data.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().also { scratchFloatBuf = it }
         fb.clear()
         fb.put(data)
         fb.position(0)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo)
-        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, data.size * 4, fb, GLES30.GL_DYNAMIC_DRAW)
+        return if (data.size <= currentCapFloats) {
+            GLES30.glBufferSubData(GLES30.GL_ARRAY_BUFFER, 0, data.size * 4, fb)
+            currentCapFloats
+        } else {
+            GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, data.size * 4, fb, GLES30.GL_DYNAMIC_DRAW)
+            data.size
+        }
     }
 
     private fun uploadIntIbo(ibo: Int, data: IntArray) {
@@ -812,6 +961,31 @@ class CharacterGlRenderer(
         ib.put(data).position(0)
         GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, ibo)
         GLES30.glBufferData(GLES30.GL_ELEMENT_ARRAY_BUFFER, data.size * 4, ib, GLES30.GL_STATIC_DRAW)
+    }
+
+    private fun setupBackdrop() {
+        val quad = floatArrayOf(
+            -1f, -1f,
+             1f, -1f,
+            -1f,  1f,
+             1f,  1f
+        )
+        val vaoArr = IntArray(1)
+        val vboArr = IntArray(1)
+        GLES30.glGenVertexArrays(1, vaoArr, 0)
+        GLES30.glGenBuffers(1, vboArr, 0)
+        backdropVao = vaoArr[0]
+        backdropVbo = vboArr[0]
+
+        val fb = ByteBuffer.allocateDirect(quad.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+        fb.put(quad).position(0)
+
+        GLES30.glBindVertexArray(backdropVao)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, backdropVbo)
+        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, quad.size * 4, fb, GLES30.GL_STATIC_DRAW)
+        GLES30.glVertexAttribPointer(0, 2, GLES30.GL_FLOAT, false, 0, 0)
+        GLES30.glEnableVertexAttribArray(0)
+        GLES30.glBindVertexArray(0)
     }
 
     private fun setupFloor() {
@@ -850,6 +1024,9 @@ class CharacterGlRenderer(
 
     private fun floorLoc(name: String): Int =
         floorUniforms.getOrPut(name) { GLES30.glGetUniformLocation(floorProgram, name) }
+
+    private fun backdropLoc(name: String): Int =
+        backdropUniforms.getOrPut(name) { GLES30.glGetUniformLocation(backdropProgram, name) }
 
     private fun buildProgram(vsSrc: String, fsSrc: String): Int {
         val vs = compileShader(GLES30.GL_VERTEX_SHADER, vsSrc)

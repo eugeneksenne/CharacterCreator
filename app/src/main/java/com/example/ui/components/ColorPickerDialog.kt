@@ -10,9 +10,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -21,6 +20,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.ui.theme.LuxuryColors
 import com.example.ui.theme.MonoFont
 
 private val PRESET_SWATCHES = listOf(
@@ -82,10 +83,16 @@ fun ColorPickerDialog(
     }
 
     val previewColor = Color(AndroidColor.HSVToColor(floatArrayOf(hue, sat, value)))
+    val sliderColors = SliderDefaults.colors(
+        thumbColor = Color.White,
+        activeTrackColor = LuxuryColors.VioletStart,
+        inactiveTrackColor = LuxuryColors.HairlineBorder
+    )
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = com.example.ui.theme.LuxuryColors.CardBg,
+        shape = RoundedCornerShape(24.dp),
+        containerColor = LuxuryColors.SheetBg,
         titleContentColor = Color.White,
         title = { Text(title, style = MaterialTheme.typography.titleMedium) },
         text = {
@@ -97,9 +104,9 @@ fun ColorPickerDialog(
                     Box(
                         modifier = Modifier
                             .size(48.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(14.dp))
                             .background(previewColor)
-                            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp))
+                            .border(1.5.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
                     )
                     OutlinedTextField(
                         value = hexText,
@@ -122,55 +129,84 @@ fun ColorPickerDialog(
                 }
 
                 Column {
-                    Text("Hue: ${hue.toInt()}°", style = MaterialTheme.typography.labelMedium)
+                    Text(
+                        text = "Hue: ${hue.toInt()}°",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     Slider(
                         value = hue,
                         onValueChange = { updateFromHsv(it, sat, value) },
                         valueRange = 0f..360f,
+                        colors = sliderColors,
                         modifier = Modifier.testTag("color_hue_slider")
                     )
-                    Text("Saturation: ${(sat * 100).toInt()}%", style = MaterialTheme.typography.labelMedium)
+                    Text(
+                        text = "Saturation: ${(sat * 100).toInt()}%",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     Slider(
                         value = sat,
                         onValueChange = { updateFromHsv(hue, it, value) },
                         valueRange = 0f..1f,
+                        colors = sliderColors,
                         modifier = Modifier.testTag("color_sat_slider")
                     )
-                    Text("Brightness: ${(value * 100).toInt()}%", style = MaterialTheme.typography.labelMedium)
+                    Text(
+                        text = "Brightness: ${(value * 100).toInt()}%",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     Slider(
                         value = value,
                         onValueChange = { updateFromHsv(hue, sat, it) },
                         valueRange = 0f..1f,
+                        colors = sliderColors,
                         modifier = Modifier.testTag("color_val_slider")
                     )
                 }
 
                 FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     for (sw in PRESET_SWATCHES) {
                         val c = parseHexColorOrDefault(sw)
+                        val isActive = hexText.equals(sw, ignoreCase = true)
                         Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .size(34.dp)
+                                .size(48.dp)
                                 .clip(CircleShape)
-                                .background(c)
-                                .border(
-                                    width = if (hexText.equals(sw, ignoreCase = true)) 2.5.dp else 1.dp,
-                                    color = if (hexText.equals(sw, ignoreCase = true)) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.outlineVariant
-                                    },
-                                    shape = CircleShape
-                                )
                                 .clickable {
                                     val hsv = FloatArray(3)
                                     AndroidColor.colorToHSV(c.toArgb(), hsv)
                                     updateFromHsv(hsv[0], hsv[1], hsv[2])
                                 }
-                        )
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(if (isActive) 38.dp else 32.dp)
+                                    .clip(CircleShape)
+                                    .then(
+                                        if (isActive) {
+                                            Modifier.border(2.dp, LuxuryColors.VioletBright, CircleShape)
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
+                                    .padding(if (isActive) 3.dp else 0.dp)
+                                    .clip(CircleShape)
+                                    .background(c)
+                                    .border(
+                                        width = 1.dp,
+                                        color = if (isActive) Color.White else LuxuryColors.SubtleDivider,
+                                        shape = CircleShape
+                                    )
+                            )
+                        }
                     }
                 }
             }
@@ -178,9 +214,11 @@ fun ColorPickerDialog(
         confirmButton = {
             TextButton(
                 onClick = onDismiss,
-                modifier = Modifier.testTag("color_picker_done")
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("color_picker_done")
             ) {
-                Text("OK", color = com.example.ui.theme.LuxuryColors.VioletBright)
+                Text("OK", color = LuxuryColors.VioletBright)
             }
         }
     )

@@ -1404,8 +1404,121 @@ object Clips {
         }
     }
 
+    // ---- Curated Editorial Fashion Poses ----
+
+    private val poseLookbook = idleVariant("pose_lookbook", 7f) { ph, ctx ->
+        val b = sin(TAU * 2f * ph)
+        val sway = sin(TAU * ph)
+        val base = standArm(ctx)
+        IdleVarPose(
+            yaw = 14f * DEGF + 1.5f * DEGF * sway,
+            roll = 4.5f * DEGF,
+            shift = 0.042f,
+            torsoYaw = -10f * DEGF,
+            torsoRoll = -5.5f * DEGF,
+            torsoPitch = -1.5f * DEGF,
+            torsoBreath = 1.6f * DEGF * b,
+            head = qMul(ry(-8f * DEGF + 2.5f * DEGF * sway), qMul(rz(-2f * DEGF), rx(1f * DEGF))),
+            leftArm = base.copy(swing = 4f * DEGF, out = base.out + 3f * DEGF, bend = 26f * DEGF + 2f * DEGF * b, shrug = -1f * DEGF),
+            rightArm = base.copy(swing = -8f * DEGF, out = base.out + 22f * DEGF, bend = 68f * DEGF + 1.5f * DEGF * b, wrist = -12f * DEGF, twist = -25f * DEGF)
+        )
+    }
+
+    private val poseContrapposto = idleVariant("pose_contrapposto", 8f) { ph, ctx ->
+        val b = sin(TAU * 2f * ph)
+        val s = sin(TAU * ph)
+        val base = standArm(ctx)
+        IdleVarPose(
+            yaw = -16f * DEGF + 1.2f * DEGF * s,
+            roll = -5.8f * DEGF,
+            shift = -0.048f,
+            torsoYaw = 11f * DEGF,
+            torsoRoll = 6.5f * DEGF,
+            torsoPitch = -2f * DEGF,
+            torsoBreath = 1.5f * DEGF * b,
+            head = qMul(ry(10f * DEGF + 2f * DEGF * s), qMul(rz(2.5f * DEGF), rx(2f * DEGF))),
+            leftArm = base.copy(swing = -6f * DEGF, out = base.out + 8f * DEGF, bend = 36f * DEGF + 2f * DEGF * b, twist = 12f * DEGF),
+            rightArm = base.copy(swing = 5f * DEGF, out = base.out + 4f * DEGF, bend = 18f * DEGF + 1.5f * DEGF * b)
+        )
+    }
+
+    private val posePowerStance = idleVariant("pose_power_stance", 6.5f) { ph, ctx ->
+        val b = sin(TAU * 2f * ph)
+        val base = standArm(ctx)
+        IdleVarPose(
+            yaw = 4f * DEGF,
+            roll = 0.8f * DEGF * sin(TAU * ph),
+            shift = 0.008f * sin(TAU * ph),
+            torsoYaw = -3f * DEGF,
+            torsoPitch = -3f * DEGF,
+            torsoBreath = 1.8f * DEGF * b,
+            head = qMul(ry(-2f * DEGF), rx(-2.5f * DEGF)),
+            leftArm = base.copy(swing = 6f * DEGF, out = base.out + 24f * DEGF, bend = 74f * DEGF, twist = 38f * DEGF, wrist = -14f * DEGF, shrug = -1f * DEGF),
+            rightArm = base.copy(swing = 6f * DEGF, out = base.out + 24f * DEGF, bend = 74f * DEGF, twist = 38f * DEGF, wrist = -14f * DEGF, shrug = -1f * DEGF)
+        )
+    }
+
+    private val poseHandsHips = idleVariant("pose_hands_hips", 7.5f) { ph, ctx ->
+        val b = sin(TAU * 2f * ph)
+        val base = standArm(ctx)
+        IdleVarPose(
+            yaw = 10f * DEGF,
+            roll = 3.6f * DEGF,
+            shift = 0.032f,
+            torsoYaw = -8f * DEGF,
+            torsoRoll = -4.2f * DEGF,
+            torsoPitch = -1.5f * DEGF,
+            torsoBreath = 1.6f * DEGF * b,
+            head = qMul(ry(-6f * DEGF + 2f * DEGF * sin(TAU * ph)), rx(1.5f * DEGF)),
+            leftArm = base.copy(swing = -4f * DEGF, out = base.out + 28f * DEGF, bend = 82f * DEGF, twist = 46f * DEGF, wrist = -16f * DEGF),
+            rightArm = base.copy(swing = -4f * DEGF, out = base.out + 28f * DEGF, bend = 82f * DEGF, twist = 46f * DEGF, wrist = -16f * DEGF)
+        )
+    }
+
+    private val poseCasualLean = idleVariant("pose_casual_lean", 8f) { ph, ctx ->
+        val b = sin(TAU * 2f * ph)
+        val s = sin(TAU * ph)
+        val base = standArm(ctx)
+        IdleVarPose(
+            yaw = -12f * DEGF,
+            roll = 3f * DEGF,
+            shift = 0.028f + 0.008f * s,
+            torsoYaw = 9f * DEGF,
+            torsoRoll = -4f * DEGF,
+            torsoPitch = 2.5f * DEGF,
+            torsoBreath = 1.4f * DEGF * b,
+            head = qMul(ry(12f * DEGF), qMul(rz(-3f * DEGF), rx(1f * DEGF))),
+            leftArm = base.copy(swing = 8f * DEGF, out = base.out + 6f * DEGF, bend = 48f * DEGF + 2f * DEGF * b, protract = 3f * DEGF),
+            rightArm = base.copy(swing = -10f * DEGF, out = base.out + 3f * DEGF, bend = 22f * DEGF)
+        )
+    }
+
+    private val poseTurnLook = idleVariant("pose_turn_look", 8.5f) { ph, ctx ->
+        val b = sin(TAU * 2f * ph)
+        val s = sin(TAU * ph)
+        val base = standArm(ctx)
+        IdleVarPose(
+            yaw = -24f * DEGF + 2f * DEGF * s,
+            roll = -3f * DEGF,
+            shift = -0.025f,
+            torsoYaw = 18f * DEGF,
+            torsoRoll = 3.2f * DEGF,
+            torsoPitch = -1f * DEGF,
+            torsoBreath = 1.4f * DEGF * b,
+            head = qMul(ry(34f * DEGF + 3f * DEGF * s), qMul(rz(-2f * DEGF), rx(0.5f * DEGF))),
+            leftArm = base.copy(swing = 5f * DEGF, out = base.out + 5f * DEGF, bend = 24f * DEGF),
+            rightArm = base.copy(swing = -8f * DEGF, out = base.out + 10f * DEGF, bend = 34f * DEGF + 2f * DEGF * b)
+        )
+    }
+
     val CLIPS: Map<String, ClipDef> = linkedMapOf(
         "idle" to idle,
+        "pose_lookbook" to poseLookbook,
+        "pose_contrapposto" to poseContrapposto,
+        "pose_power_stance" to posePowerStance,
+        "pose_hands_hips" to poseHandsHips,
+        "pose_casual_lean" to poseCasualLean,
+        "pose_turn_look" to poseTurnLook,
         "walk" to walk,
         "run" to run,
         "idle_look" to idleLook,
@@ -1417,5 +1530,14 @@ object Clips {
         "jump" to jump,
         "fall" to fall,
         "land" to land
+    )
+
+    val FASHION_POSES: List<String> = listOf(
+        "pose_lookbook",
+        "pose_contrapposto",
+        "pose_power_stance",
+        "pose_hands_hips",
+        "pose_casual_lean",
+        "pose_turn_look"
     )
 }

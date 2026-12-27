@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -37,6 +36,7 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -63,62 +63,50 @@ fun GarmentSilhouetteCard(
     val effectiveStyle = styleSpec ?: item.style ?: GarmentStyleSpec()
 
     val borderColor by animateColorAsState(
-        targetValue = if (isSelected) LuxuryColors.VioletBright else LuxuryColors.HairlineBorder,
+        targetValue = if (isSelected) Color(0xFFD8DCE6) else Color(0xFF262A36),
         label = "garmentCardBorder"
     )
-    val cardShape = RoundedCornerShape(16.dp)
+    val cardShape = RoundedCornerShape(14.dp)
 
     Box(
         modifier = modifier
-            .width(86.dp)
-            .height(114.dp)
-            .then(
-                if (isSelected) {
-                    Modifier.shadow(
-                        elevation = 14.dp,
-                        shape = cardShape,
-                        ambientColor = LuxuryColors.VioletStart,
-                        spotColor = LuxuryColors.VioletStart
-                    )
-                } else {
-                    Modifier
-                }
-            )
+            .fillMaxWidth()
+            .height(132.dp)
             .clip(cardShape)
             .background(
                 Brush.verticalGradient(
                     listOf(
-                        if (isSelected) Color(0xFF211B33) else LuxuryColors.CardElevated,
-                        LuxuryColors.CardBg
+                        if (isSelected) Color(0xFF20242F) else Color(0xFF171A22),
+                        Color(0xFF12141B)
                     )
                 )
             )
             .border(
-                width = if (isSelected) 2.dp else 1.dp,
+                width = if (isSelected) 1.4.dp else 1.dp,
                 color = borderColor,
                 shape = cardShape
             )
             .clickable(onClick = onClick)
             .testTag("garment_card_${item.id}")
     ) {
-        // Soft studio spotlight behind the garment silhouette
+        // Subtle neutral studio spotlight behind the garment silhouette
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 10.dp, vertical = 14.dp)
-                .padding(bottom = 16.dp)
+                .padding(bottom = 22.dp)
         ) {
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        primaryColor.copy(alpha = if (isSelected) 0.24f else 0.14f),
+                        Color.White.copy(alpha = if (isSelected) 0.11f else 0.06f),
                         Color.Transparent
                     ),
                     center = Offset(size.width * 0.5f, size.height * 0.48f),
-                    radius = size.maxDimension * 0.55f
+                    radius = size.maxDimension * 0.58f
                 ),
                 center = Offset(size.width * 0.5f, size.height * 0.48f),
-                radius = size.maxDimension * 0.55f
+                radius = size.maxDimension * 0.58f
             )
 
             drawGarmentSilhouette(
@@ -131,15 +119,15 @@ fun GarmentSilhouetteCard(
             )
         }
 
-        // Wearing pill / dot indicator in top-right
+        // Wearing pill / accent dot indicator
         if (isWorn) {
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(6.dp)
                     .clip(RoundedCornerShape(999.dp))
-                    .background(LuxuryColors.VioletStart.copy(alpha = 0.92f))
-                    .border(0.75.dp, Color.White.copy(alpha = 0.4f), RoundedCornerShape(999.dp))
+                    .background(LuxuryColors.VioletStart.copy(alpha = 0.94f))
+                    .border(0.75.dp, Color.White.copy(alpha = 0.38f), RoundedCornerShape(999.dp))
                     .padding(horizontal = 6.dp, vertical = 2.dp)
             ) {
                 Text(
@@ -149,18 +137,17 @@ fun GarmentSilhouetteCard(
                         lineHeight = 10.sp,
                         fontWeight = FontWeight.Bold
                     ),
-                    color = Color.White
+                    color = LuxuryColors.OnAccent
                 )
             }
         } else if (effectiveStyle.cut != "default" && effectiveStyle.cut.isNotEmpty()) {
-            // Subtle accent dot for styled cuts
             Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(7.dp)
+                    .padding(8.dp)
                     .size(6.dp)
                     .clip(CircleShape)
-                    .background(LuxuryColors.CoolMint.copy(alpha = 0.75f))
+                    .background(LuxuryColors.CoolMint.copy(alpha = 0.8f))
             )
         }
 
@@ -171,23 +158,24 @@ fun GarmentSilhouetteCard(
                 .fillMaxWidth()
                 .background(
                     Brush.verticalGradient(
-                        listOf(Color.Transparent, Color(0xD9090A0F), Color(0xF2090A0F))
+                        listOf(Color.Transparent, Color(0xD9090A0F), Color(0xF5090A0F))
                     )
                 )
-                .padding(horizontal = 6.dp, vertical = 5.dp),
+                .padding(horizontal = 6.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 10.sp,
+                    fontSize = 10.5.sp,
                     lineHeight = 12.sp,
                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
                 ),
-                color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
+                color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f),
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
             )
         }
     }
@@ -208,7 +196,6 @@ private fun DrawScope.drawGarmentSilhouette(
     val path = Path()
     when {
         itemId in setOf("dress", "wrap_dress") -> {
-            // Evening dress / maxi A-line silhouette (with V-neck plunge for wrap_dress)
             val neckDrop = if (itemId == "wrap_dress") h * 0.25f else h * 0.13f
             path.moveTo(cx - w * 0.16f, h * 0.06f)
             if (itemId == "wrap_dress") {
@@ -229,7 +216,6 @@ private fun DrawScope.drawGarmentSilhouette(
         }
 
         itemId in setOf("cocktail_dress", "colorblock_midi", "satin_slip_dress") -> {
-            // Tailored cocktail / slip / midi dress silhouette
             val isCocktail = itemId == "cocktail_dress" || itemId == "satin_slip_dress"
             val hemY = if (isCocktail) h * 0.78f else h * 0.87f
             val neckDrop = if (itemId == "satin_slip_dress") h * 0.24f else if (isCocktail) h * 0.19f else h * 0.21f
@@ -245,7 +231,6 @@ private fun DrawScope.drawGarmentSilhouette(
         }
 
         itemId == "sundress" -> {
-            // Strappy flared sundress
             path.moveTo(cx - w * 0.14f, h * 0.07f)
             path.lineTo(cx - w * 0.11f, h * 0.18f)
             path.quadraticTo(cx, h * 0.24f, cx + w * 0.11f, h * 0.18f)
@@ -351,7 +336,6 @@ private fun DrawScope.drawGarmentSilhouette(
                     path.close()
                 }
                 else -> {
-                    // Jeans / Chinos / Cargo / Tailored Trousers
                     val hemW = if (itemId == "cargo_pants") w * 0.32f else w * 0.28f
                     path.moveTo(cx - w * 0.21f, h * 0.10f)
                     path.lineTo(cx + w * 0.21f, h * 0.10f)
@@ -404,7 +388,6 @@ private fun DrawScope.drawGarmentSilhouette(
         }
 
         else -> {
-            // Underwear / Bra
             if (slot == "bra") {
                 path.moveTo(cx - w * 0.20f, h * 0.20f)
                 path.lineTo(cx - w * 0.15f, h * 0.44f)
@@ -502,7 +485,6 @@ private fun DrawScope.drawGarmentSilhouette(
             }
         }
 
-        // Studio rim highlight for crisp depth
         drawLine(
             color = Color.White.copy(alpha = 0.22f),
             start = Offset(cx - w * 0.14f, h * 0.15f),
@@ -512,14 +494,12 @@ private fun DrawScope.drawGarmentSilhouette(
         )
     }
 
-    // Silhouette outline
     drawPath(
         path = path,
         color = Color.White.copy(alpha = 0.26f),
         style = Stroke(width = 1.4f)
     )
 
-    // Extra detail accents outside clip (hood / collar / shoe sole)
     if (itemId in setOf("hoodie", "cropped_hoodie")) {
         drawRoundRect(
             color = primary.copy(alpha = 0.9f),

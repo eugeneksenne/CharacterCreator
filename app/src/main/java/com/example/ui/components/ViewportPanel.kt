@@ -1,8 +1,11 @@
 package com.example.ui.components
 
+import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -10,23 +13,32 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Air
-import androidx.compose.material.icons.rounded.Checkroom
+import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.PanToolAlt
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
@@ -34,17 +46,18 @@ import androidx.compose.material.icons.rounded.RotateRight
 import androidx.compose.material.icons.rounded.South
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -58,6 +71,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -68,8 +82,10 @@ import com.example.core.simulation.ClothInteractionMode
 import com.example.render.CharacterGlSurfaceView
 import com.example.render.CharacterScene
 import com.example.render.OrbitCamera
+import com.example.render.StageMood
 import com.example.ui.CharacterUiState
 import com.example.ui.Strings
+import com.example.ui.theme.FindlytsColors
 import com.example.ui.theme.LuxuryColors
 
 @Composable
@@ -77,6 +93,9 @@ fun ViewportPanel(
     uiState: CharacterUiState,
     scene: CharacterScene,
     onSelectCameraPreset: (String) -> Unit,
+    onSelectStageMood: (StageMood) -> Unit,
+    onCaptureSnapshot: () -> Unit,
+    onRegisterSnapshotCapture: (((Bitmap) -> Unit) -> Unit) -> Unit,
     onToggleLang: () -> Unit,
     onReset: () -> Unit,
     onOpenStylistSheet: () -> Unit,
@@ -86,13 +105,36 @@ fun ViewportPanel(
     onRelaxCloth: () -> Unit,
     onTogglePause: () -> Unit,
     onJump: () -> Unit,
+    onToggleTurntable: () -> Unit,
     onStatsTick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    bottomOverlayPadding: Dp = 10.dp,
+    onGarmentPicked: (String?) -> Unit = {},
+    onSelectGarmentOnAvatar: (String?) -> Unit = {}
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val glViewHolder = remember { arrayOfNulls<CharacterGlSurfaceView>(1) }
     var hudFrameTick by remember { mutableLongStateOf(0L) }
+    var showCameraStrip by remember { mutableStateOf(false) }
+    var showLayersList by remember { mutableStateOf(false) }
     val showPinHud = uiState.interactionMode != ClothInteractionMode.ORBIT || uiState.hasDroppedGarment
+    val wornLayers = remember(uiState.clothingCatalog, uiState.wornOutfit) {
+        val byId = uiState.clothingCatalog?.items?.associateBy { it.id }.orEmpty()
+        uiState.wornOutfit
+            .mapNotNull { byId[it] }
+            .filter { it.slot != "underwear" && it.slot != "bra" }
+            .sortedByDescending { it.layer }
+    }
+    val selectedGarmentItem = remember(wornLayers, uiState.selectedGarmentId) {
+        wornLayers.firstOrNull { it.id == uiState.selectedGarmentId }
+    }
+
+    DisposableEffect(Unit) {
+        onRegisterSnapshotCapture { callback ->
+            glViewHolder[0]?.captureSnapshot(callback)
+        }
+        onDispose { }
+    }
 
     LaunchedEffect(showPinHud) {
         if (showPinHud) {
@@ -127,13 +169,20 @@ fun ViewportPanel(
         }
     }
 
-    Box(
-        modifier = modifier
-            .background(LuxuryColors.Obsidian)
+    BoxWithConstraints(
+        modifier = modifier.background(LuxuryColors.Obsidian)
     ) {
+        val isCompactWidth = maxWidth < 460.dp
+        val showCenterTitle = maxWidth >= 420.dp
+
         AndroidView(
             factory = { ctx ->
-                CharacterGlSurfaceView(ctx, scene, onStatsTick).apply {
+                CharacterGlSurfaceView(
+                    context = ctx,
+                    scene = scene,
+                    onStatsUpdate = onStatsTick,
+                    onGarmentPicked = onGarmentPicked
+                ).apply {
                     preserveEGLContextOnPause = true
                     glViewHolder[0] = this
                 }
@@ -200,116 +249,167 @@ fun ViewportPanel(
             }
         }
 
-        // Editorial luxury top scrim bar: Reset (left) · Build My Look (center) · Lang + Tailor Sheet (right)
-        Box(
+        // Minimal full-bleed top scrim bar (notch & status-bar safe)
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.TopCenter)
                 .background(
                     Brush.verticalGradient(
-                        listOf(Color(0xE6090A0F), Color(0x99090A0F), Color.Transparent)
+                        listOf(Color(0xC208090E), Color(0x5508090E), Color.Transparent)
                     )
                 )
-                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                // Left: Reset + compact language toggle
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    // Left circular Reset button + compact Lang toggle
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    IconButton(
+                        onClick = onReset,
+                        enabled = uiState.isReady && !uiState.isBusy,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(LuxuryColors.GlassBg)
+                            .border(1.dp, LuxuryColors.GlassStroke, CircleShape)
+                            .testTag("reset_button")
                     ) {
-                        IconButton(
-                            onClick = onReset,
-                            enabled = uiState.isReady && !uiState.isBusy,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(LuxuryColors.CardBg.copy(alpha = 0.78f))
-                                .border(1.dp, LuxuryColors.HairlineBorder, CircleShape)
-                                .testTag("reset_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = Strings.t(uiState.lang, "reset"),
-                                tint = Color.White,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .defaultMinSize(minWidth = 44.dp, minHeight = 40.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(LuxuryColors.CardBg.copy(alpha = 0.72f))
-                                .border(1.dp, LuxuryColors.HairlineBorder, RoundedCornerShape(999.dp))
-                                .clickable(onClick = onToggleLang)
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                                .testTag("lang_toggle"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = uiState.lang.uppercase(),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = Strings.t(uiState.lang, "reset"),
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
 
-                    // Centered editorial branding: Build My Look + Built-in Wardrobe tagline
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .weight(1f)
-                            .padding(horizontal = 6.dp)
+                            .minimumInteractiveComponentSize()
+                            .defaultMinSize(minWidth = 40.dp, minHeight = 36.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(LuxuryColors.GlassBg)
+                            .border(1.dp, LuxuryColors.GlassStroke, RoundedCornerShape(999.dp))
+                            .clickable(onClick = onToggleLang)
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            .testTag("lang_toggle")
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Checkroom,
-                                contentDescription = null,
-                                tint = LuxuryColors.VioletBright,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = Strings.t(uiState.lang, "buildMyLookTitle"),
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = (-0.2).sp
-                                ),
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (uiState.isBusy) {
-                                Spacer(Modifier.width(4.dp))
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(13.dp),
-                                    strokeWidth = 2.dp,
-                                    color = LuxuryColors.VioletBright
-                                )
-                            }
-                        }
                         Text(
-                            text = Strings.t(uiState.lang, "buildMyLookTagline"),
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 9.sp,
-                                letterSpacing = 1.6.sp
+                            text = uiState.lang.uppercase(),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                    }
+                }
+
+                // Center: clean single-line studio title (hidden on ultra-narrow widths to keep HUD airy)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 6.dp)
+                ) {
+                    if (showCenterTitle) {
+                        Text(
+                            text = Strings.t(uiState.lang, "buildMyLookTitle"),
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = (-0.2).sp
                             ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = Color.White.copy(alpha = 0.94f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                    if (uiState.isBusy) {
+                        if (showCenterTitle) Spacer(Modifier.width(6.dp))
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp),
+                            strokeWidth = 2.dp,
+                            color = LuxuryColors.VioletBright
+                        )
+                    }
+                }
 
-                    // Right Tune icon button opening CLO Garment & Physics Studio Bottom Sheet
+                // Right: Snapshot shutter + Collapsible Camera/Stage drawer + Stylist Studio button
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    IconButton(
+                        onClick = onToggleTurntable,
+                        enabled = uiState.isReady,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(
+                                if (uiState.turntableEnabled) LuxuryColors.VioletStart.copy(alpha = 0.92f)
+                                else LuxuryColors.GlassBg
+                            )
+                            .border(
+                                1.dp,
+                                if (uiState.turntableEnabled) LuxuryColors.VioletBright else LuxuryColors.GlassStroke,
+                                CircleShape
+                            )
+                            .testTag("turntable_toggle_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.RotateRight,
+                            contentDescription = Strings.t(uiState.lang, "turntableLabel"),
+                            tint = if (uiState.turntableEnabled) LuxuryColors.OnAccent else Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    IconButton(
+                        onClick = onCaptureSnapshot,
+                        enabled = uiState.isReady,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(LuxuryColors.GlassBg)
+                            .border(1.dp, LuxuryColors.GlassStroke, CircleShape)
+                            .testTag("snapshot_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PhotoCamera,
+                            contentDescription = Strings.t(uiState.lang, "snapshotTitle"),
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    IconButton(
+                        onClick = { showCameraStrip = !showCameraStrip },
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(
+                                if (showCameraStrip) LuxuryColors.VioletStart.copy(alpha = 0.92f)
+                                else LuxuryColors.GlassBg
+                            )
+                            .border(
+                                1.dp,
+                                if (showCameraStrip) LuxuryColors.VioletBright else LuxuryColors.GlassStroke,
+                                CircleShape
+                            )
+                            .testTag("toggle_camera_presets")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CameraAlt,
+                            contentDescription = Strings.t(uiState.lang, "cam_${uiState.activeCameraPreset}"),
+                            tint = if (showCameraStrip) LuxuryColors.OnAccent else Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
                     Box {
                         val hasCustomStudioState =
                             uiState.activeLookId != null ||
@@ -319,16 +419,11 @@ fun ViewportPanel(
                         IconButton(
                             onClick = onOpenStylistSheet,
                             modifier = Modifier
-                                .size(48.dp)
                                 .clip(CircleShape)
-                                .background(LuxuryColors.CardBg.copy(alpha = 0.85f))
+                                .background(LuxuryColors.GlassBg)
                                 .border(
                                     1.dp,
-                                    if (hasCustomStudioState) {
-                                        LuxuryColors.VioletBright
-                                    } else {
-                                        LuxuryColors.HairlineBorder
-                                    },
+                                    if (hasCustomStudioState) LuxuryColors.VioletBright else LuxuryColors.GlassStroke,
                                     CircleShape
                                 )
                                 .testTag("open_stylist_sheet_btn")
@@ -337,115 +432,291 @@ fun ViewportPanel(
                                 imageVector = Icons.Rounded.Tune,
                                 contentDescription = Strings.t(uiState.lang, "studioSheetTitle"),
                                 tint = Color.White,
-                                modifier = Modifier.size(21.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                         if (hasCustomStudioState) {
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
-                                    .padding(6.dp)
-                                    .size(9.dp)
+                                    .padding(7.dp)
+                                    .size(8.dp)
                                     .clip(CircleShape)
                                     .background(LuxuryColors.VioletBright)
                             )
                         }
                     }
                 }
+            }
 
-                // Translucent camera preset pills
-                Row(
+            // Expandable camera presets + stage lighting moods drawer
+            AnimatedVisibility(
+                visible = showCameraStrip,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        for (preset in OrbitCamera.PRESETS) {
+                            val selected = uiState.activeCameraPreset == preset
+                            TouchPillChip(
+                                label = Strings.t(uiState.lang, "cam_$preset"),
+                                selected = selected,
+                                onClick = { onSelectCameraPreset(preset) },
+                                selectedColor = LuxuryColors.VioletStart.copy(alpha = 0.92f),
+                                unselectedColor = LuxuryColors.GlassBgStrong,
+                                modifier = Modifier.testTag("cam_$preset")
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        for (mood in StageMood.entries) {
+                            val selected = uiState.stageMood == mood
+                            val accent = remember(mood.accentHex) {
+                                runCatching { Color(android.graphics.Color.parseColor(mood.accentHex)) }
+                                    .getOrDefault(LuxuryColors.VioletBright)
+                            }
+                            TouchPillChip(
+                                label = Strings.t(uiState.lang, mood.labelKey),
+                                selected = selected,
+                                onClick = { onSelectStageMood(mood) },
+                                selectedColor = accent.copy(alpha = 0.36f),
+                                selectedBorder = accent,
+                                unselectedColor = LuxuryColors.GlassBgStrong,
+                                modifier = Modifier.testTag("mood_${mood.id}")
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Status / error banner when busy or failed
+            AnimatedVisibility(
+                visible = uiState.statusMessage != null,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                val msg = uiState.statusMessage.orEmpty()
+                Surface(
+                    color = if (uiState.isError) MaterialTheme.colorScheme.error else LuxuryColors.GlassBgStrong,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        .border(1.dp, LuxuryColors.GlassStroke, RoundedCornerShape(12.dp))
+                        .testTag("viewport_status_banner")
+                ) {
+                    Text(
+                        text = msg,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (uiState.isError) MaterialTheme.colorScheme.onError else Color.White,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                    )
+                }
+            }
+
+            // Floating Worn Layers pill + selected garment pill / quiet tap-to-customise hint
+            if (wornLayers.isNotEmpty() && uiState.interactionMode == ClothInteractionMode.ORBIT) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    for (preset in OrbitCamera.PRESETS) {
-                        val selected = uiState.activeCameraPreset == preset
-                        Box(
+                    TouchPillChip(
+                        label = "${Strings.t(uiState.lang, "wornLayersBtn")} (${wornLayers.size})",
+                        icon = Icons.Rounded.Layers,
+                        selected = showLayersList,
+                        onClick = { showLayersList = !showLayersList },
+                        selectedColor = FindlytsColors.Accent,
+                        selectedBorder = FindlytsColors.Accent,
+                        unselectedColor = LuxuryColors.GlassBgStrong,
+                        modifier = Modifier.testTag("worn_layers_toggle_btn")
+                    )
+
+                    if (selectedGarmentItem != null) {
+                        val selName = selectedGarmentItem.label[uiState.lang]
+                            ?: selectedGarmentItem.label["en"]
+                            ?: selectedGarmentItem.id
+                        val selHex = uiState.clothColors[selectedGarmentItem.id]?.primary
+                            ?: selectedGarmentItem.colors.primary
+                        Surface(
+                            color = LuxuryColors.GlassBgStrong,
+                            shape = RoundedCornerShape(999.dp),
                             modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(
-                                    if (selected) LuxuryColors.VioletStart.copy(alpha = 0.9f)
-                                    else LuxuryColors.CardBg.copy(alpha = 0.65f)
+                                .border(1.dp, FindlytsColors.StrokeActive.copy(alpha = 0.7f), RoundedCornerShape(999.dp))
+                                .testTag("selected_garment_hud_chip")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.padding(start = 10.dp, end = 2.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(9.dp)
+                                        .clip(CircleShape)
+                                        .background(parseHexColorOrDefault(selHex))
+                                        .border(0.75.dp, Color.White.copy(alpha = 0.55f), CircleShape)
                                 )
-                                .border(
-                                    width = 1.dp,
-                                    color = if (selected) LuxuryColors.VioletBright else LuxuryColors.HairlineBorder,
-                                    shape = RoundedCornerShape(999.dp)
+                                Text(
+                                    text = selName,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.defaultMinSize(minWidth = 0.dp)
                                 )
-                                .clickable { onSelectCameraPreset(preset) }
-                                .padding(horizontal = 11.dp, vertical = 6.dp)
-                                .testTag("cam_$preset")
+                                IconButton(
+                                    onClick = { onSelectGarmentOnAvatar(null) },
+                                    modifier = Modifier.testTag("selected_garment_hud_clear")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = Strings.t(uiState.lang, "close"),
+                                        tint = Color.White.copy(alpha = 0.85f),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
+                    } else if (!showCameraStrip && !showLayersList && !isCompactWidth) {
+                        Surface(
+                            color = LuxuryColors.GlassBg,
+                            shape = RoundedCornerShape(999.dp),
+                            modifier = Modifier.border(1.dp, LuxuryColors.GlassStroke, RoundedCornerShape(999.dp))
                         ) {
                             Text(
-                                text = Strings.t(uiState.lang, "cam_$preset"),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1
+                                text = Strings.t(uiState.lang, "tapAvatarHint"),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.82f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                             )
                         }
                     }
                 }
 
-                // Status / error banner when busy or failed
                 AnimatedVisibility(
-                    visible = uiState.statusMessage != null,
-                    enter = fadeIn(),
-                    exit = fadeOut()
+                    visible = showLayersList,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
                 ) {
-                    val msg = uiState.statusMessage.orEmpty()
                     Surface(
-                        color = if (uiState.isError) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            LuxuryColors.CardBg.copy(alpha = 0.9f)
-                        },
-                        shape = RoundedCornerShape(10.dp),
+                        color = LuxuryColors.GlassBgStrong,
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
-                            .border(1.dp, LuxuryColors.HairlineBorder, RoundedCornerShape(10.dp))
-                            .testTag("viewport_status_banner")
+                            .fillMaxWidth(0.78f)
+                            .border(1.dp, LuxuryColors.GlassStroke, RoundedCornerShape(14.dp))
+                            .testTag("worn_layers_list")
                     ) {
-                        Text(
-                            text = msg,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (uiState.isError) {
-                                MaterialTheme.colorScheme.onError
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                        )
+                        Column(
+                            modifier = Modifier.padding(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = Strings.t(uiState.lang, "wornLayersTitle"),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = FindlytsColors.TextSecondary,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                            wornLayers.forEach { layerItem ->
+                                val isActive = uiState.selectedGarmentId == layerItem.id
+                                val lbl = layerItem.label[uiState.lang] ?: layerItem.label["en"] ?: layerItem.id
+                                val hex = uiState.clothColors[layerItem.id]?.primary ?: layerItem.colors.primary
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .minimumInteractiveComponentSize()
+                                        .defaultMinSize(minHeight = 42.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(
+                                            if (isActive) FindlytsColors.Accent.copy(alpha = 0.16f)
+                                            else Color.Transparent
+                                        )
+                                        .clickable {
+                                            onSelectGarmentOnAvatar(layerItem.id)
+                                            showLayersList = false
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                                        .testTag("layer_pick_${layerItem.id}")
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(12.dp)
+                                            .clip(CircleShape)
+                                            .background(parseHexColorOrDefault(hex))
+                                            .border(0.75.dp, Color.White.copy(alpha = 0.5f), CircleShape)
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = lbl,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "${layerItem.slot.replaceFirstChar { it.uppercase() }} · L${layerItem.layer}",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                            color = FindlytsColors.TextSecondary,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
 
-        // Bottom-right CLO 3D interaction mode dock (Orbit · Grab · Pin) + quick Steam / Drop / Re-pin pills
+        // Bottom floating stage dock (unified Row so Playback & CLO controls never collide on phones)
         Column(
-            horizontalAlignment = Alignment.End,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(10.dp)
+                .fillMaxWidth()
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 12.dp)
+                .padding(bottom = bottomOverlayPadding),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            // Contextual Steam / Drop / Re-pin pills above mode bar when sculpting cloth
             AnimatedVisibility(
                 visible = uiState.interactionMode != ClothInteractionMode.ORBIT || uiState.hasDroppedGarment,
-                enter = fadeIn(),
-                exit = fadeOut()
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically(),
+                modifier = Modifier.align(Alignment.End)
             ) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.horizontalScroll(rememberScrollState())
                 ) {
                     if (uiState.interactionMode != ClothInteractionMode.ORBIT) {
                         Surface(
-                            color = LuxuryColors.CardBg.copy(alpha = 0.84f),
+                            color = LuxuryColors.GlassBgStrong,
                             shape = RoundedCornerShape(999.dp),
-                            modifier = Modifier.border(1.dp, LuxuryColors.HairlineBorder, RoundedCornerShape(999.dp))
+                            modifier = Modifier.border(1.dp, LuxuryColors.GlassStroke, RoundedCornerShape(999.dp))
                         ) {
                             Text(
                                 text = Strings.t(
@@ -459,194 +730,164 @@ fun ViewportPanel(
                         }
                     }
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 40.dp)
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(LuxuryColors.CardBg.copy(alpha = 0.9f))
-                            .border(1.dp, LuxuryColors.HairlineBorder, RoundedCornerShape(999.dp))
-                            .clickable(enabled = uiState.isReady && uiState.clothEnabled) { onRelaxCloth() }
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                            .testTag("viewport_steam_btn")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Air,
-                            contentDescription = null,
-                            tint = LuxuryColors.CoolMint,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = Strings.t(uiState.lang, "clothSteam"),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White
-                        )
-                    }
+                    TouchPillChip(
+                        label = Strings.t(uiState.lang, "clothSteam"),
+                        selected = false,
+                        icon = Icons.Rounded.Air,
+                        onClick = onRelaxCloth,
+                        enabled = uiState.isReady && uiState.clothEnabled,
+                        unselectedColor = LuxuryColors.GlassBgStrong,
+                        modifier = Modifier.testTag("viewport_steam_btn")
+                    )
 
                     if (!uiState.hasDroppedGarment) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            modifier = Modifier
-                                .defaultMinSize(minHeight = 40.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(LuxuryColors.CardBg.copy(alpha = 0.9f))
-                                .border(1.dp, LuxuryColors.HairlineBorder, RoundedCornerShape(999.dp))
-                                .clickable(enabled = uiState.isReady && uiState.clothEnabled) { onReleaseAllPins() }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                                .testTag("viewport_drop_btn")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.South,
-                                contentDescription = null,
-                                tint = LuxuryColors.VioletBright,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = Strings.t(uiState.lang, "clothDrop"),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White
-                            )
-                        }
+                        TouchPillChip(
+                            label = Strings.t(uiState.lang, "clothDrop"),
+                            selected = false,
+                            icon = Icons.Rounded.South,
+                            onClick = onReleaseAllPins,
+                            enabled = uiState.isReady && uiState.clothEnabled,
+                            unselectedColor = LuxuryColors.GlassBgStrong,
+                            modifier = Modifier.testTag("viewport_drop_btn")
+                        )
                     } else {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            modifier = Modifier
-                                .defaultMinSize(minHeight = 40.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(LuxuryColors.VioletStart.copy(alpha = 0.92f))
-                                .border(1.dp, LuxuryColors.VioletBright, RoundedCornerShape(999.dp))
-                                .clickable(enabled = uiState.isReady) { onRestorePins() }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                                .testTag("viewport_repin_btn")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.PushPin,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = Strings.t(uiState.lang, "clothRepin"),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color.White
-                            )
-                        }
+                        TouchPillChip(
+                            label = Strings.t(uiState.lang, "clothRepin"),
+                            selected = true,
+                            icon = Icons.Rounded.PushPin,
+                            onClick = onRestorePins,
+                            enabled = uiState.isReady,
+                            selectedColor = LuxuryColors.VioletStart.copy(alpha = 0.94f),
+                            modifier = Modifier.testTag("viewport_repin_btn")
+                        )
                     }
                 }
             }
 
-            if (uiState.clothEnabled) {
-                Surface(
-                    color = LuxuryColors.CardBg.copy(alpha = 0.90f),
-                    shape = RoundedCornerShape(999.dp),
-                    modifier = Modifier
-                        .border(1.dp, LuxuryColors.HairlineBorder, RoundedCornerShape(999.dp))
-                        .testTag("cloth_interaction_bar")
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        modifier = Modifier.padding(3.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Playback pill on bottom-left (compact so it never crowds the cloth mode bar)
+                if (uiState.activeClip != null) {
+                    val clipKey = uiState.activeClip
+                    Surface(
+                        color = LuxuryColors.GlassBgStrong,
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier.border(1.dp, LuxuryColors.GlassStroke, RoundedCornerShape(999.dp))
                     ) {
-                        val modes = listOf(
-                            Triple(ClothInteractionMode.ORBIT, "modeOrbit", Icons.Rounded.RotateRight),
-                            Triple(ClothInteractionMode.GRAB, "modeGrab", Icons.Rounded.PanToolAlt),
-                            Triple(ClothInteractionMode.PIN, "modePin", Icons.Rounded.PushPin)
-                        )
-                        for ((mode, labelKey, icon) in modes) {
-                            val selected = uiState.interactionMode == mode
-                            val tag = "mode_${mode.name.lowercase()}"
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier
-                                    .defaultMinSize(minWidth = 48.dp, minHeight = 40.dp)
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(
-                                        if (selected) LuxuryColors.VioletStart else Color.Transparent
-                                    )
-                                    .clickable { onSelectInteractionMode(mode) }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp)
-                                    .testTag(tag)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier.padding(horizontal = 3.dp, vertical = 2.dp)
+                        ) {
+                            IconButton(
+                                onClick = onTogglePause,
+                                modifier = Modifier.testTag("quick_play_pause")
                             ) {
                                 Icon(
-                                    imageVector = icon,
-                                    contentDescription = Strings.t(uiState.lang, labelKey),
-                                    tint = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(15.dp)
+                                    imageVector = if (uiState.animPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                                    contentDescription = Strings.t(
+                                        uiState.lang,
+                                        if (uiState.animPaused) "play" else "pause"
+                                    ),
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp)
                                 )
+                            }
+                            if (!isCompactWidth) {
                                 Text(
-                                    text = Strings.t(uiState.lang, labelKey),
+                                    text = Strings.t(uiState.lang, "clip_$clipKey"),
                                     style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(end = 6.dp)
                                 )
+                            }
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .defaultMinSize(minHeight = 36.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(LuxuryColors.VioletStart.copy(alpha = 0.28f))
+                                    .border(1.dp, LuxuryColors.VioletBright.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+                                    .clickable(onClick = onJump)
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                    .testTag("quick_jump")
+                            ) {
+                                Text(
+                                    text = Strings.t(uiState.lang, "jumpNow"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    Spacer(Modifier.width(1.dp))
+                }
+
+                // CLO interaction mode segmented dock on bottom-right
+                if (uiState.clothEnabled) {
+                    Surface(
+                        color = LuxuryColors.GlassBgStrong,
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier
+                            .border(1.dp, LuxuryColors.GlassStroke, RoundedCornerShape(999.dp))
+                            .testTag("cloth_interaction_bar")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier.padding(3.dp)
+                        ) {
+                            val modes = listOf(
+                                Triple(ClothInteractionMode.ORBIT, "modeOrbit", Icons.Rounded.RotateRight),
+                                Triple(ClothInteractionMode.GRAB, "modeGrab", Icons.Rounded.PanToolAlt),
+                                Triple(ClothInteractionMode.PIN, "modePin", Icons.Rounded.PushPin)
+                            )
+                            for ((mode, labelKey, icon) in modes) {
+                                val selected = uiState.interactionMode == mode
+                                val tag = "mode_${mode.name.lowercase()}"
+                                val showLabel = selected || !isCompactWidth || uiState.activeClip == null
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .defaultMinSize(minWidth = 42.dp, minHeight = 38.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(if (selected) LuxuryColors.VioletStart else Color.Transparent)
+                                        .clickable { onSelectInteractionMode(mode) }
+                                        .padding(horizontal = if (showLabel) 10.dp else 8.dp, vertical = 6.dp)
+                                        .testTag(tag)
+                                ) {
+                                    Icon(
+                                        imageVector = icon,
+                                        contentDescription = Strings.t(uiState.lang, labelKey),
+                                        tint = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    if (showLabel) {
+                                        Text(
+                                            text = Strings.t(uiState.lang, labelKey),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
         }
-
-        // Bottom-left floating playback pill when an animation clip is active
-        AnimatedVisibility(
-            visible = uiState.activeClip != null,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(10.dp)
-        ) {
-            val clipKey = uiState.activeClip ?: "idle"
-            Surface(
-                color = LuxuryColors.CardBg.copy(alpha = 0.92f),
-                shape = RoundedCornerShape(999.dp),
-                modifier = Modifier.border(1.dp, LuxuryColors.HairlineBorder, RoundedCornerShape(999.dp))
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                ) {
-                    IconButton(
-                        onClick = onTogglePause,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("quick_play_pause")
-                    ) {
-                        Icon(
-                            imageVector = if (uiState.animPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                            contentDescription = Strings.t(
-                                uiState.lang,
-                                if (uiState.animPaused) "play" else "pause"
-                            ),
-                            tint = Color.White
-                        )
-                    }
-                    Text(
-                        text = Strings.t(uiState.lang, "clip_$clipKey"),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = Color.White
-                    )
-                    FilledTonalButton(
-                        onClick = onJump,
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 40.dp)
-                            .testTag("quick_jump")
-                    ) {
-                        Text(
-                            text = Strings.t(uiState.lang, "jumpNow"),
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                    }
-                }
-            }
-        }
     }
 }
-

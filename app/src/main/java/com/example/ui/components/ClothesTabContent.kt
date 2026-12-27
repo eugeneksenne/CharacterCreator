@@ -1,9 +1,11 @@
 package com.example.ui.components
 
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,15 +20,28 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.automirrored.rounded.Redo
+import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,514 +50,659 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.character.AccessorySelection
+import com.example.core.character.AccessorySlot
+import com.example.core.character.CatalogueCategory
+import com.example.core.character.CatalogueHierarchy
 import com.example.core.character.ClothingCatalog
-import com.example.core.character.GarmentStyleSpec
+import com.example.core.character.ClothingItem
+import com.example.core.character.CollectionGender
+import com.example.core.character.ColourHarmony
+import com.example.core.character.ColourHarmonyPalette
+import com.example.core.character.FabricMaterial
+import com.example.core.character.FashionOccasion
+import com.example.core.character.FashionSeason
+import com.example.core.character.FashionTaxonomy
+import com.example.core.character.GarmentCutDef
+import com.example.core.character.GarmentFitMode
+import com.example.core.character.GarmentStyleFamily
+import com.example.core.character.GarmentTypeDef
+import com.example.core.character.HairStyleSpec
+import com.example.core.character.OutfitTemplate
+import com.example.core.character.WashVariantDef
 import com.example.ui.CharacterUiState
-import com.example.ui.CuratedLook
-import com.example.ui.CuratedWardrobeCatalog
-import com.example.ui.LookOccasion
 import com.example.ui.Strings
-import com.example.ui.WardrobeCatalogHelper
-import com.example.ui.WardrobeCategory
+import com.example.ui.theme.FindlytsColors
 import com.example.ui.theme.LuxuryColors
 import com.example.ui.theme.MonoFont
 import java.util.Locale
 
-private val CURATED_SWATCHES = listOf(
-    "#14151b", // Obsidian
-    "#f4f5fa", // Ivory
-    "#8b1e32", // Crimson
-    "#0d5c46", // Emerald
-    "#1e40af", // Cobalt
-    "#db6b97", // Rose
-    "#d9c3a3", // Champagne
-    "#7c3aed", // Electric Violet
-    "#e08a2c"  // Ochre
+private val QUICK_FILTER_STYLES = listOf(
+    GarmentStyleFamily.CASUAL,
+    GarmentStyleFamily.HOT,
+    GarmentStyleFamily.SMART_CASUAL,
+    GarmentStyleFamily.STREETWEAR,
+    GarmentStyleFamily.FORMAL,
+    GarmentStyleFamily.MINIMALIST,
+    GarmentStyleFamily.LUXURY,
+    GarmentStyleFamily.OLD_MONEY,
+    GarmentStyleFamily.SPORTY,
+    GarmentStyleFamily.RESORT,
+    GarmentStyleFamily.EDGY,
+    GarmentStyleFamily.Y2K
+)
+
+private val QUICK_FILTER_OCCASIONS = listOf(
+    FashionOccasion.EVERYDAY,
+    FashionOccasion.OFFICE,
+    FashionOccasion.DATE_NIGHT,
+    FashionOccasion.PARTY,
+    FashionOccasion.NIGHTLIFE,
+    FashionOccasion.BRUNCH,
+    FashionOccasion.BEACH,
+    FashionOccasion.HOLIDAY,
+    FashionOccasion.GYM,
+    FashionOccasion.FORMAL_EVENT
+)
+
+private val QUICK_SWATCHES = listOf(
+    "#14161D", "#F2F3F7", "#2E3545", "#8B8175",
+    "#C8B8A2", "#3B4A3F", "#7F2A33", "#1F3B5C", "#D4A373"
 )
 
 @Composable
 fun ClothesTabContent(
     uiState: CharacterUiState,
-    onSelectCategory: (WardrobeCategory) -> Unit,
-    onSelectCutFilter: (String) -> Unit,
-    onFocusGarment: (String) -> Unit,
-    onApplyCuratedLook: (CuratedLook) -> Unit,
+    onSelectCollection: (CollectionGender) -> Unit,
+    onSelectCatalogueCategory: (CatalogueCategory) -> Unit,
+    onSearchQueryChange: (String) -> Unit,
+    onSelectStyleFilter: (GarmentStyleFamily?) -> Unit,
+    onSelectOccasionFilter: (FashionOccasion?) -> Unit,
+    onSelectSeasonFilter: (FashionSeason?) -> Unit,
+    onSelectMaterialFilter: (FabricMaterial?) -> Unit,
+    onToggleFitOnlyFilter: (Boolean) -> Unit,
+    onToggleSavedOnly: (Boolean) -> Unit,
+    onClearFilters: () -> Unit,
+    onUndo: () -> Unit,
+    onRedo: () -> Unit,
+    onApplyTemplate: (OutfitTemplate) -> Unit,
+    onOpenGarmentDetail: (String) -> Unit,
     onWearItem: (String) -> Unit,
-    onRemoveItem: (String) -> Unit,
+    onSetFitMode: (String, GarmentFitMode) -> Unit,
     onSetClothColor: (String, String?, String?) -> Unit,
+    onFocusGarment: (String) -> Unit,
     onOpenStylistSheet: () -> Unit,
-    onOpenColorPicker: (String, String, (String) -> Unit) -> Unit
+    onSelectHairFilter: (String) -> Unit,
+    onSetHair: (String?) -> Unit,
+    onSetHairStyle: (String, HairStyleSpec) -> Unit,
+    onResetHairStyle: (String) -> Unit,
+    onSetAccessory: (AccessorySelection) -> Unit,
+    onRemoveAccessory: (AccessorySlot) -> Unit,
+    onClearAllAccessories: () -> Unit,
+    onApplyColourHarmony: (ColourHarmonyPalette) -> Unit,
+    onSelectGarmentType: (String) -> Unit,
+    onApplyGarmentCut: (GarmentTypeDef, GarmentCutDef) -> Unit,
+    onToggleTreatment: (String, String) -> Unit,
+    onClearTreatments: (String) -> Unit,
+    onApplyWash: (String, WashVariantDef) -> Unit,
+    onOpenColorPicker: (String, String, (String) -> Unit) -> Unit,
+    onSelectGarmentOnAvatar: (String) -> Unit = {}
 ) {
     val lang = uiState.lang
     val catalog = uiState.clothingCatalog
+    val allItems = catalog?.items.orEmpty()
     val wornSet = remember(uiState.wornOutfit) { uiState.wornOutfit.toSet() }
+    val collection = uiState.collectionGender
+    val category = uiState.catalogueCategory
+    val categories = remember(collection) { CatalogueCategory.forCollection(collection) }
+    var showFilters by remember { mutableStateOf(false) }
 
-    val isOutfitsTab = uiState.selectedCategory == WardrobeCategory.OUTFITS
+    val activeFilterCount = listOfNotNull(
+        uiState.filterStyle,
+        uiState.filterOccasion,
+        uiState.filterSeason,
+        uiState.filterMaterial
+    ).size + (if (uiState.filterFitOnly) 1 else 0) + (if (uiState.showSavedOnly) 1 else 0)
 
-    val curatedLooks = remember(uiState.selectedCutFilter, isOutfitsTab) {
-        if (isOutfitsTab) CuratedWardrobeCatalog.looksForOccasion(uiState.selectedCutFilter)
-        else emptyList()
-    }
-
-    val filteredItems = remember(
-        catalog,
-        uiState.selectedCategory,
-        uiState.selectedCutFilter,
-        uiState.sex,
-        wornSet
-    ) {
-        WardrobeCatalogHelper.filterItems(
-            catalog = catalog,
-            category = uiState.selectedCategory,
-            cutFilter = uiState.selectedCutFilter,
-            sex = uiState.sex,
-            wornIds = wornSet
+    val filteredTemplates = remember(collection, uiState.filterStyle, uiState.filterOccasion, uiState.filterSeason) {
+        FashionTaxonomy.recommendTemplates(
+            collection = collection,
+            styleFilter = uiState.filterStyle,
+            occasionFilter = uiState.filterOccasion,
+            seasonFilter = uiState.filterSeason
         )
     }
 
-    val wornNonUnderwear = remember(catalog, uiState.wornOutfit) {
-        val byId = catalog?.items?.associateBy { it.id }.orEmpty()
+    val featuredPieces = remember(allItems, collection) {
+        FashionTaxonomy.featuredGarments(allItems, collection)
+    }
+    val newArrivals = remember(allItems, collection) {
+        FashionTaxonomy.newArrivalGarments(allItems, collection)
+    }
+    val recentlyViewed = remember(allItems, uiState.recentlyViewedIds) {
+        val byId = allItems.associateBy { it.id }
+        uiState.recentlyViewedIds.mapNotNull { byId[it] }
+    }
+
+    val filteredItems = remember(
+        allItems, collection, category, uiState.searchQuery,
+        uiState.filterStyle, uiState.filterOccasion, uiState.filterSeason,
+        uiState.filterMaterial, uiState.filterFitOnly, uiState.showSavedOnly,
+        uiState.savedGarmentIds
+    ) {
+        val baseSaved = if (uiState.showSavedOnly) uiState.savedGarmentIds else null
+        if (uiState.searchQuery.isNotBlank() && category == CatalogueCategory.FEATURED) {
+            // Search across ALL categories in the active collection
+            val targetSex = collection.toAvatarSex()
+            val q = uiState.searchQuery.trim().lowercase(Locale.US)
+            allItems.filter { item ->
+                if (item.sex != null && item.sex != targetSex) return@filter false
+                if (baseSaved != null && item.id !in baseSaved) return@filter false
+                val meta = FashionTaxonomy.metadataFor(item)
+                val en = item.label["en"].orEmpty().lowercase(Locale.US)
+                val da = item.label["da"].orEmpty().lowercase(Locale.US)
+                en.contains(q) || da.contains(q) ||
+                    meta.subtype.lowercase(Locale.US).contains(q) ||
+                    meta.originalCut.lowercase(Locale.US).contains(q) ||
+                    meta.defaultMaterial.label.lowercase(Locale.US).contains(q) ||
+                    meta.styles.any { it.label.lowercase(Locale.US).contains(q) }
+            }
+        } else {
+            FashionTaxonomy.filterCatalog(
+                items = allItems,
+                collection = collection,
+                category = category,
+                searchQuery = uiState.searchQuery,
+                styleFilter = uiState.filterStyle,
+                occasionFilter = uiState.filterOccasion,
+                seasonFilter = uiState.filterSeason,
+                materialFilter = uiState.filterMaterial,
+                onlyFitAdjustable = uiState.filterFitOnly,
+                savedIds = baseSaved
+            )
+        }
+    }
+
+    val wornNonUnderwear = remember(allItems, uiState.wornOutfit) {
+        val byId = allItems.associateBy { it.id }
         uiState.wornOutfit.mapNotNull { id ->
             val item = byId[id] ?: return@mapNotNull null
             if (item.slot == "underwear" || item.slot == "bra") null else item
         }
     }
-
-    val focusedItem = remember(isOutfitsTab, filteredItems, wornNonUnderwear, uiState.focusedGarmentId, wornSet) {
-        if (isOutfitsTab) {
-            wornNonUnderwear.firstOrNull { it.id == uiState.focusedGarmentId }
-                ?: wornNonUnderwear.firstOrNull()
-        } else {
-            filteredItems.firstOrNull { it.id == uiState.focusedGarmentId }
-                ?: filteredItems.firstOrNull { it.id in wornSet }
-                ?: filteredItems.firstOrNull()
-        }
+    val focusedWornItem = remember(wornNonUnderwear, uiState.focusedGarmentId) {
+        wornNonUnderwear.firstOrNull { it.id == uiState.focusedGarmentId } ?: wornNonUnderwear.firstOrNull()
     }
-
-    val filters = remember(uiState.selectedCategory) {
-        WardrobeCatalogHelper.filtersForCategory(uiState.selectedCategory)
-    }
-
-    var editingDetailColor by remember(focusedItem?.id) { mutableStateOf(false) }
 
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Bold editorial category title + quick AI Studio chip
+        // 1. Separate Men's / Women's Collection entry points
+        StudioSegmentedPill(
+            options = listOf(
+                CollectionGender.MEN.id to Strings.t(lang, CollectionGender.MEN.labelKey),
+                CollectionGender.WOMEN.id to Strings.t(lang, CollectionGender.WOMEN.labelKey)
+            ),
+            selectedKey = collection.id,
+            tagPrefix = "collection",
+            onSelect = { id -> onSelectCollection(CollectionGender.fromId(id)) }
+        )
+
+        // 2. Compact studio toolbar: Undo / Redo / Saved / Filters / Cloth Studio
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = Strings.t(lang, uiState.selectedCategory.labelKey),
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = Color.White,
-                    modifier = Modifier.testTag("wardrobe_category_heading")
-                )
-            }
-
-            Surface(
-                onClick = onOpenStylistSheet,
-                color = LuxuryColors.CardElevated,
-                shape = RoundedCornerShape(999.dp),
-                modifier = Modifier
-                    .defaultMinSize(minHeight = 40.dp)
-                    .border(1.dp, LuxuryColors.VioletStart.copy(alpha = 0.65f), RoundedCornerShape(999.dp))
-                    .testTag("wardrobe_open_studio_pill")
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = onUndo,
+                    enabled = uiState.canUndo,
+                    modifier = Modifier.testTag("outfit_undo_btn")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Tune,
-                        contentDescription = null,
-                        tint = LuxuryColors.VioletBright,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Text(
-                        text = Strings.t(lang, "openStudio"),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = Color.White
+                        imageVector = Icons.AutoMirrored.Rounded.Undo,
+                        contentDescription = Strings.t(lang, "undoBtn"),
+                        tint = if (uiState.canUndo) FindlytsColors.TextPrimary else FindlytsColors.TextMuted,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
-            }
-        }
-
-        // Category pills strip (Dresses, Tops, Bottoms, Outerwear, Shoes, Underwear)
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(end = 8.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            items(WardrobeCategory.entries) { category ->
-                val selected = category == uiState.selectedCategory
-                val bg by animateColorAsState(
-                    targetValue = if (selected) LuxuryColors.VioletStart else LuxuryColors.CardElevated,
-                    label = "catPillBg"
-                )
-                Box(
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = 40.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(bg)
-                        .border(
-                            1.dp,
-                            if (selected) LuxuryColors.VioletBright else LuxuryColors.HairlineBorder,
-                            RoundedCornerShape(999.dp)
-                        )
-                        .clickable { onSelectCategory(category) }
-                        .padding(horizontal = 14.dp, vertical = 8.dp)
-                        .testTag("category_${category.name.lowercase()}"),
-                    contentAlignment = Alignment.Center
+                IconButton(
+                    onClick = onRedo,
+                    enabled = uiState.canRedo,
+                    modifier = Modifier.testTag("outfit_redo_btn")
                 ) {
-                    Text(
-                        text = Strings.t(lang, category.labelKey),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.Redo,
+                        contentDescription = Strings.t(lang, "redoBtn"),
+                        tint = if (uiState.canRedo) FindlytsColors.TextPrimary else FindlytsColors.TextMuted,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                TouchPillChip(
+                    label = if (activeFilterCount > 0) "${Strings.t(lang, "filtersBtn")} ($activeFilterCount)"
+                    else Strings.t(lang, "filtersBtn"),
+                    icon = Icons.Rounded.FilterList,
+                    selected = showFilters || activeFilterCount > 0,
+                    onClick = { showFilters = !showFilters },
+                    modifier = Modifier.testTag("catalogue_filters_btn")
+                )
+                TouchPillChip(
+                    label = Strings.t(lang, "openStudio"),
+                    icon = Icons.Rounded.Tune,
+                    selected = false,
+                    unselectedColor = FindlytsColors.CardHover,
+                    onClick = onOpenStylistSheet,
+                    modifier = Modifier.testTag("wardrobe_open_studio_pill")
+                )
+            }
         }
 
-        // Cut filter chips inside an obsidian pill bar
-        Surface(
-            color = LuxuryColors.PillBg,
-            shape = RoundedCornerShape(999.dp),
+        // 3. Search input
+        OutlinedTextField(
+            value = uiState.searchQuery,
+            onValueChange = onSearchQueryChange,
+            singleLine = true,
+            placeholder = {
+                Text(
+                    text = Strings.t(lang, "searchGarments"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = FindlytsColors.TextMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
+            leadingIcon = {
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = null,
+                    tint = FindlytsColors.TextSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+            },
+            trailingIcon = {
+                if (uiState.searchQuery.isNotEmpty()) {
+                    IconButton(onClick = { onSearchQueryChange("") }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = Strings.t(lang, "clearFilters"),
+                            tint = FindlytsColors.TextSecondary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            },
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = FindlytsColors.StrokeActive,
+                unfocusedBorderColor = FindlytsColors.Stroke,
+                focusedContainerColor = FindlytsColors.Card,
+                unfocusedContainerColor = FindlytsColors.Card,
+                focusedTextColor = FindlytsColors.TextPrimary,
+                unfocusedTextColor = FindlytsColors.TextPrimary
+            ),
+            shape = RoundedCornerShape(12.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .border(1.dp, LuxuryColors.HairlineBorder, RoundedCornerShape(999.dp))
-        ) {
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                items(filters) { filterKey ->
-                    val selected = uiState.selectedCutFilter == filterKey
-                    Box(
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 36.dp)
-                            .clip(RoundedCornerShape(999.dp))
-                            .then(
-                                if (selected) {
-                                    Modifier.background(
-                                        Brush.horizontalGradient(
-                                            listOf(LuxuryColors.VioletStart, LuxuryColors.VioletEnd)
-                                        )
-                                    )
-                                } else {
-                                    Modifier
-                                }
-                            )
-                            .clickable { onSelectCutFilter(filterKey) }
-                            .padding(horizontal = 14.dp, vertical = 7.dp)
-                            .testTag("filter_$filterKey"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = Strings.t(lang, "flt_$filterKey"),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
-        }
+                .testTag("search_garments_input")
+        )
 
-        // Horizontal Outfit Sets or Garment Silhouette Carousel
-        if (isOutfitsTab) {
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(end = 8.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("outfit_carousel")
-            ) {
-                items(curatedLooks, key = { it.id }) { look ->
-                    CuratedOutfitCard(
-                        look = look,
-                        sex = uiState.sex,
-                        catalog = catalog,
-                        isSelected = uiState.activeLookId == look.id,
-                        lang = lang,
-                        onClick = {
-                            if (uiState.isReady && !uiState.isBusy) {
-                                onApplyCuratedLook(look)
-                            }
-                        }
-                    )
-                }
-            }
-
-            if (wornNonUnderwear.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = Strings.t(lang, "outfitPiecesHint"),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        contentPadding = PaddingValues(end = 8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        items(wornNonUnderwear, key = { it.id }) { item ->
-                            val isFocused = focusedItem?.id == item.id
-                            val c = uiState.clothColors[item.id] ?: item.colors
-                            val label = item.label[lang] ?: item.label["en"] ?: item.id
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(
-                                        if (isFocused) LuxuryColors.VioletStart.copy(alpha = 0.25f)
-                                        else LuxuryColors.CardElevated
-                                    )
-                                    .border(
-                                        width = if (isFocused) 1.5.dp else 1.dp,
-                                        color = if (isFocused) LuxuryColors.VioletBright else LuxuryColors.HairlineBorder,
-                                        shape = RoundedCornerShape(999.dp)
-                                    )
-                                    .clickable { onFocusGarment(item.id) }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp)
-                                    .testTag("outfit_piece_${item.id}")
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(10.dp)
-                                        .clip(CircleShape)
-                                        .background(parseHexColorOrDefault(c.primary))
-                                        .border(0.75.dp, Color.White.copy(alpha = 0.45f), CircleShape)
-                                )
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (isFocused) Color.White else MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        } else {
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(end = 8.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("garment_carousel")
-            ) {
-                items(filteredItems, key = { it.id }) { item ->
-                    val colors = uiState.clothColors[item.id] ?: item.colors
-                    val style = uiState.clothStyles[item.id] ?: item.style
-                    val itemLabel = item.label[lang] ?: item.label["en"] ?: item.id
-                    GarmentSilhouetteCard(
-                        item = item,
-                        label = itemLabel,
-                        primaryHex = colors.primary,
-                        secondaryHex = colors.secondary,
-                        styleSpec = style,
-                        isSelected = focusedItem?.id == item.id,
-                        isWorn = item.id in wornSet,
-                        lang = lang,
-                        onClick = {
-                            if (uiState.isReady && !uiState.isBusy) {
-                                if (item.id in wornSet) {
-                                    if (focusedItem?.id == item.id) {
-                                        onRemoveItem(item.id)
-                                    } else {
-                                        onFocusGarment(item.id)
-                                    }
-                                } else {
-                                    onWearItem(item.id)
-                                }
-                            }
-                        }
-                    )
-                }
-            }
-        }
-
-        // Circular Colour Row + Primary/Detail Switcher + Custom Rainbow Wheel Trigger
-        if (focusedItem != null) {
-            val activeColors = uiState.clothColors[focusedItem.id] ?: focusedItem.colors
-            val activeStyle: GarmentStyleSpec? = uiState.clothStyles[focusedItem.id] ?: focusedItem.style
-            val supportsSecondary = focusedItem.colors.secondary != null ||
-                (activeStyle != null && activeStyle.pattern != "solid")
-            val activeHex = if (editingDetailColor && supportsSecondary) {
-                activeColors.secondary ?: focusedItem.colors.secondary ?: "#ffffff"
-            } else {
-                activeColors.primary
-            }
-
-            val swatches = remember(focusedItem.id) {
-                buildList {
-                    add(focusedItem.colors.primary.lowercase(Locale.US))
-                    focusedItem.colors.secondary?.lowercase(Locale.US)?.let { add(it) }
-                    addAll(CURATED_SWATCHES)
-                }.distinct()
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // 4. Collapsible smart filters panel
+        AnimatedVisibility(visible = showFilters) {
+            StudioSectionCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.weight(1f)
+                    Text(
+                        text = Strings.t(lang, "filtersBtn"),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = FindlytsColors.TextPrimary
+                    )
+                    TextButton(
+                        onClick = onClearFilters,
+                        modifier = Modifier.testTag("filters_clear_btn")
                     ) {
-                        Text(
-                            text = Strings.t(lang, "colourTitle"),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = Color.White
-                        )
-                        Text(
-                            text = activeHex.uppercase(Locale.US),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontFamily = MonoFont,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                        Text(Strings.t(lang, "clearFilters"), color = FindlytsColors.TextSecondary)
+                    }
+                }
+
+                // Saved + Fit-adjustable quick toggles
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    TouchPillChip(
+                        label = Strings.t(lang, "savedPiecesFilter"),
+                        icon = if (uiState.showSavedOnly) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                        selected = uiState.showSavedOnly,
+                        onClick = { onToggleSavedOnly(!uiState.showSavedOnly) },
+                        modifier = Modifier.testTag("filter_saved_only")
+                    )
+                    TouchPillChip(
+                        label = Strings.t(lang, "fitAdjustableOnly"),
+                        selected = uiState.filterFitOnly,
+                        onClick = { onToggleFitOnlyFilter(!uiState.filterFitOnly) },
+                        modifier = Modifier.testTag("filter_fit_only")
+                    )
+                }
+
+                Text(
+                    text = Strings.t(lang, "styleFilterLabel"),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = FindlytsColors.TextSecondary
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    QUICK_FILTER_STYLES.forEach { st ->
+                        val active = uiState.filterStyle == st
+                        TouchPillChip(
+                            label = st.label,
+                            selected = active,
+                            onClick = { onSelectStyleFilter(if (active) null else st) },
+                            modifier = Modifier.testTag("filter_style_${st.id}")
                         )
                     }
+                }
 
-                    if (supportsSecondary) {
+                Text(
+                    text = Strings.t(lang, "occasionFilterLabel"),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = FindlytsColors.TextSecondary
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    QUICK_FILTER_OCCASIONS.forEach { occ ->
+                        val active = uiState.filterOccasion == occ
+                        TouchPillChip(
+                            label = occ.label,
+                            selected = active,
+                            onClick = { onSelectOccasionFilter(if (active) null else occ) },
+                            modifier = Modifier.testTag("filter_occasion_${occ.id}")
+                        )
+                    }
+                }
+
+                Text(
+                    text = Strings.t(lang, "materialFilterLabel"),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = FindlytsColors.TextSecondary
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(
+                        FabricMaterial.COTTON, FabricMaterial.DENIM, FabricMaterial.LINEN,
+                        FabricMaterial.WOOL, FabricMaterial.LEATHER, FabricMaterial.SATIN,
+                        FabricMaterial.SILK, FabricMaterial.CHIFFON
+                    ).forEach { mat ->
+                        val active = uiState.filterMaterial == mat
+                        TouchPillChip(
+                            label = mat.label,
+                            selected = active,
+                            onClick = { onSelectMaterialFilter(if (active) null else mat) },
+                            modifier = Modifier.testTag("filter_material_${mat.id}")
+                        )
+                    }
+                }
+            }
+        }
+
+        // 5. Collection-specific category navigation
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            contentPadding = PaddingValues(end = 8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            items(categories, key = { it.id }) { cat ->
+                TouchPillChip(
+                    label = Strings.t(lang, cat.labelKey),
+                    selected = cat == category,
+                    onClick = { onSelectCatalogueCategory(cat) },
+                    modifier = Modifier.testTag("category_${cat.id}")
+                )
+            }
+        }
+
+        val isHierarchicalBrowse = category != CatalogueCategory.FEATURED &&
+            category != CatalogueCategory.ACCESSORIES &&
+            category != CatalogueCategory.HAIRSTYLES &&
+            uiState.searchQuery.isBlank() &&
+            !uiState.showSavedOnly &&
+            CatalogueHierarchy.typesFor(collection, category).isNotEmpty()
+
+        // 6. Direct-on-avatar customisation hint (no global customisation panel inside the catalogue)
+        if (wornNonUnderwear.isNotEmpty() &&
+            category != CatalogueCategory.HAIRSTYLES &&
+            category != CatalogueCategory.ACCESSORIES &&
+            !isHierarchicalBrowse
+        ) {
+            Surface(
+                color = FindlytsColors.Card,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, FindlytsColors.Stroke),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("tap_avatar_catalogue_hint")
+            ) {
+                Text(
+                    text = Strings.t(lang, "tapAvatarHint"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = FindlytsColors.TextSecondary,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                )
+            }
+        }
+
+        // 7. Body content based on active category
+        when {
+            category == CatalogueCategory.ACCESSORIES -> {
+                AccessoriesSection(
+                    uiState = uiState,
+                    onSetAccessory = onSetAccessory,
+                    onRemoveAccessory = onRemoveAccessory,
+                    onClearAllAccessories = onClearAllAccessories
+                )
+            }
+
+            category == CatalogueCategory.HAIRSTYLES -> {
+                HairStudioSection(
+                    uiState = uiState,
+                    onSelectHairFilter = onSelectHairFilter,
+                    onSetHair = onSetHair,
+                    onSetHairStyle = onSetHairStyle,
+                    onResetHairStyle = onResetHairStyle
+                )
+            }
+
+            category == CatalogueCategory.FEATURED && uiState.searchQuery.isBlank() -> {
+                // Featured 13 Outfit Templates (Casual & Hot first-class)
+                SectionHeading(Strings.t(lang, "featuredLooksTitle"))
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("outfit_carousel")
+                ) {
+                    filteredTemplates.chunked(2).forEach { pair ->
                         Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(LuxuryColors.PillBg)
-                                .border(1.dp, LuxuryColors.HairlineBorder, RoundedCornerShape(999.dp))
-                                .padding(2.dp),
-                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            ColorChannelPill(
-                                label = Strings.t(lang, "clothPrimary"),
-                                selected = !editingDetailColor,
-                                onClick = { editingDetailColor = false }
-                            )
-                            ColorChannelPill(
-                                label = Strings.t(lang, "detailColourTitle"),
-                                selected = editingDetailColor,
-                                onClick = { editingDetailColor = true }
-                            )
+                            pair.forEach { tpl ->
+                                OutfitTemplateCard(
+                                    template = tpl,
+                                    collection = collection,
+                                    catalog = catalog,
+                                    isSelected = uiState.activeTemplateId == tpl.id,
+                                    lang = lang,
+                                    onClick = {
+                                        if (uiState.isReady && !uiState.isBusy) {
+                                            onApplyTemplate(tpl)
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            if (pair.size < 2) Spacer(Modifier.weight(1f))
                         }
                     }
                 }
 
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    contentPadding = PaddingValues(vertical = 2.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    items(swatches) { hex ->
-                        val isActive = activeHex.equals(hex, ignoreCase = true)
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .clickable {
-                                    if (editingDetailColor && supportsSecondary) {
-                                        onSetClothColor(focusedItem.id, null, hex)
-                                    } else {
-                                        onSetClothColor(focusedItem.id, hex, null)
-                                    }
-                                }
-                                .testTag("swatch_${hex.removePrefix("#")}"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(if (isActive) 40.dp else 34.dp)
-                                    .clip(CircleShape)
-                                    .then(
-                                        if (isActive) {
-                                            Modifier.border(2.dp, LuxuryColors.VioletBright, CircleShape)
-                                        } else {
-                                            Modifier
-                                        }
-                                    )
-                                    .padding(if (isActive) 3.dp else 0.dp)
-                                    .clip(CircleShape)
-                                    .background(parseHexColorOrDefault(hex))
-                                    .border(
-                                        width = if (isActive) 1.5.dp else 1.dp,
-                                        color = if (isActive) Color.White else LuxuryColors.HairlineBorder,
-                                        shape = CircleShape
-                                    )
+                // Featured Pieces horizontal shelf
+                if (featuredPieces.isNotEmpty()) {
+                    HorizontalDivider(color = FindlytsColors.Stroke)
+                    SectionHeading(Strings.t(lang, "featuredGarmentsTitle"))
+                    HorizontalGarmentShelf(
+                        items = featuredPieces,
+                        uiState = uiState,
+                        wornSet = wornSet,
+                        onTapItem = { id ->
+                            if (id in wornSet) onSelectGarmentOnAvatar(id) else {
+                                onWearItem(id)
+                                onFocusGarment(id)
+                            }
+                        }
+                    )
+                }
+
+                // New Arrivals horizontal shelf
+                if (newArrivals.isNotEmpty()) {
+                    SectionHeading(Strings.t(lang, "newArrivalsTitle"))
+                    HorizontalGarmentShelf(
+                        items = newArrivals,
+                        uiState = uiState,
+                        wornSet = wornSet,
+                        onTapItem = { id ->
+                            if (id in wornSet) onSelectGarmentOnAvatar(id) else {
+                                onWearItem(id)
+                                onFocusGarment(id)
+                            }
+                        }
+                    )
+                }
+
+                // Recently Viewed shelf
+                if (recentlyViewed.isNotEmpty()) {
+                    SectionHeading(Strings.t(lang, "recentlyViewedTitle"))
+                    HorizontalGarmentShelf(
+                        items = recentlyViewed,
+                        uiState = uiState,
+                        wornSet = wornSet,
+                        onTapItem = { id ->
+                            if (id in wornSet) onSelectGarmentOnAvatar(id) else onOpenGarmentDetail(id)
+                        }
+                    )
+                }
+            }
+
+            category != CatalogueCategory.FEATURED &&
+                category != CatalogueCategory.ACCESSORIES &&
+                category != CatalogueCategory.HAIRSTYLES &&
+                uiState.searchQuery.isBlank() &&
+                !uiState.showSavedOnly &&
+                CatalogueHierarchy.typesFor(collection, category).isNotEmpty() -> {
+                HierarchicalCatalogueSection(
+                    uiState = uiState,
+                    collection = collection,
+                    category = category,
+                    onSelectType = onSelectGarmentType,
+                    onApplyCut = onApplyGarmentCut,
+                    onToggleTreatment = onToggleTreatment,
+                    onClearTreatments = onClearTreatments,
+                    onApplyWash = onApplyWash,
+                    onSetFitMode = onSetFitMode
+                )
+            }
+
+            else -> {
+                if (filteredItems.isEmpty()) {
+                    StudioSectionCard {
+                        Text(
+                            text = Strings.t(lang, "emptyFilterTitle"),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = FindlytsColors.TextPrimary
+                        )
+                        Text(
+                            text = Strings.t(lang, "emptyFilterHint"),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = FindlytsColors.TextSecondary
+                        )
+                        if (activeFilterCount > 0 || uiState.searchQuery.isNotBlank()) {
+                            TouchPillChip(
+                                label = Strings.t(lang, "clearFilters"),
+                                selected = false,
+                                onClick = onClearFilters
                             )
                         }
                     }
-
-                    // Custom color picker circle (+)
-                    item {
-                        val itemName = focusedItem.label[lang] ?: focusedItem.label["en"] ?: focusedItem.id
-                        val pickerLabel = if (editingDetailColor && supportsSecondary) {
-                            "$itemName · ${Strings.t(lang, "clothSecondary")}"
-                        } else {
-                            "$itemName · ${Strings.t(lang, "clothPrimary")}"
-                        }
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .clickable {
-                                    onOpenColorPicker(pickerLabel, activeHex) { chosenHex ->
-                                        if (editingDetailColor && supportsSecondary) {
-                                            onSetClothColor(focusedItem.id, null, chosenHex)
-                                        } else {
-                                            onSetClothColor(focusedItem.id, chosenHex, null)
-                                        }
-                                    }
-                                }
-                                .testTag("cloth_custom_color_${focusedItem.id}"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        Brush.sweepGradient(
-                                            listOf(
-                                                Color(0xFFF43F5E),
-                                                Color(0xFFF59E0B),
-                                                Color(0xFF10B981),
-                                                Color(0xFF3B82F6),
-                                                Color(0xFF8B5CF6),
-                                                Color(0xFFF43F5E)
-                                            )
-                                        )
-                                    )
-                                    .border(1.5.dp, Color.White.copy(alpha = 0.7f), CircleShape),
-                                contentAlignment = Alignment.Center
+                } else {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("garment_carousel")
+                    ) {
+                        filteredItems.chunked(3).forEach { rowItems ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Add,
-                                    contentDescription = Strings.t(lang, "colourTitle"),
-                                    tint = Color.White,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                                rowItems.forEach { item ->
+                                    val colors = uiState.clothColors[item.id] ?: item.colors
+                                    val style = uiState.clothStyles[item.id] ?: item.style
+                                    val itemLabel = item.label[lang] ?: item.label["en"] ?: item.id
+                                    GarmentSilhouetteCard(
+                                        item = item,
+                                        label = itemLabel,
+                                        primaryHex = colors.primary,
+                                        secondaryHex = colors.secondary,
+                                        styleSpec = style,
+                                        isSelected = focusedWornItem?.id == item.id,
+                                        isWorn = item.id in wornSet,
+                                        lang = lang,
+                                        onClick = {
+                                            if (uiState.isReady && !uiState.isBusy) {
+                                                if (item.id in wornSet) {
+                                                    onSelectGarmentOnAvatar(item.id)
+                                                } else {
+                                                    onWearItem(item.id)
+                                                    onFocusGarment(item.id)
+                                                }
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                repeat(3 - rowItems.size) {
+                                    Spacer(Modifier.weight(1f))
+                                }
                             }
                         }
                     }
@@ -553,161 +713,155 @@ fun ClothesTabContent(
 }
 
 @Composable
-private fun CuratedOutfitCard(
-    look: CuratedLook,
-    sex: String,
-    catalog: ClothingCatalog?,
-    isSelected: Boolean,
-    lang: String,
-    onClick: () -> Unit
+private fun SectionHeading(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.titleSmall,
+        color = FindlytsColors.TextPrimary,
+        modifier = Modifier.padding(top = 2.dp)
+    )
+}
+
+@Composable
+private fun HorizontalGarmentShelf(
+    items: List<ClothingItem>,
+    uiState: CharacterUiState,
+    wornSet: Set<String>,
+    onTapItem: (String) -> Unit
 ) {
-    val itemIds = look.itemsForSex(sex)
-    val byId = catalog?.items?.associateBy { it.id }.orEmpty()
-    val accent = parseHexColorOrDefault(look.accentHex, LuxuryColors.VioletBright)
-    val occasionLabel = when (look.occasion) {
-        LookOccasion.NIGHTLIFE -> Strings.t(lang, "flt_nightlife")
-        LookOccasion.BEACH -> Strings.t(lang, "flt_beach")
-        LookOccasion.CASUAL -> Strings.t(lang, "flt_casual")
-        LookOccasion.ALL -> ""
-    }
-    val piecePreview = itemIds.mapNotNull { id ->
-        byId[id]?.label?.get(lang) ?: byId[id]?.label?.get("en") ?: id
-    }.joinToString(" · ")
-    val swatchColors = itemIds.mapNotNull { id ->
-        val hex = look.colors[id]?.primary ?: byId[id]?.colors?.primary ?: return@mapNotNull null
-        parseHexColorOrDefault(hex)
-    }
-
-    val shape = RoundedCornerShape(16.dp)
-    Column(
-        verticalArrangement = Arrangement.SpaceBetween,
-        modifier = Modifier
-            .width(154.dp)
-            .height(114.dp)
-            .clip(shape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        if (isSelected) Color(0xFF211B33) else LuxuryColors.CardElevated,
-                        LuxuryColors.CardBg
-                    )
-                )
-            )
-            .border(
-                width = if (isSelected) 2.dp else 1.dp,
-                color = if (isSelected) LuxuryColors.VioletBright else LuxuryColors.HairlineBorder,
-                shape = shape
-            )
-            .clickable(onClick = onClick)
-            .padding(10.dp)
-            .testTag("outfit_card_${look.id}")
+    val lang = uiState.lang
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(end = 8.dp),
+        modifier = Modifier.fillMaxWidth()
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(accent.copy(alpha = 0.22f))
-                    .border(0.75.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
-                    .padding(horizontal = 7.dp, vertical = 2.dp)
-            ) {
-                Text(
-                    text = occasionLabel,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 9.sp,
-                        lineHeight = 11.sp,
-                        fontWeight = FontWeight.SemiBold
-                    ),
-                    color = Color.White
-                )
-            }
-
-            if (isSelected) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(LuxuryColors.VioletStart)
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        text = Strings.t(lang, "wearingBadge"),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 9.sp,
-                            lineHeight = 10.sp,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = Color.White
-                    )
-                }
-            } else {
-                Text(
-                    text = "${itemIds.size} ${Strings.t(lang, "piecesBadge")}",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-
-        // Stacked palette dots showing outfit garment colours
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            for (c in swatchColors) {
-                Box(
-                    modifier = Modifier
-                        .size(14.dp)
-                        .clip(CircleShape)
-                        .background(c)
-                        .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape)
-                )
-            }
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = Strings.t(lang, look.labelKey),
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
-                ),
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = piecePreview,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 10.sp,
-                    lineHeight = 12.sp
-                ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+        items(items, key = { it.id }) { item ->
+            val colors = uiState.clothColors[item.id] ?: item.colors
+            val style = uiState.clothStyles[item.id] ?: item.style
+            val label = item.label[lang] ?: item.label["en"] ?: item.id
+            GarmentSilhouetteCard(
+                item = item,
+                label = label,
+                primaryHex = colors.primary,
+                secondaryHex = colors.secondary,
+                styleSpec = style,
+                isSelected = uiState.focusedGarmentId == item.id,
+                isWorn = item.id in wornSet,
+                lang = lang,
+                onClick = { onTapItem(item.id) },
+                modifier = Modifier.width(116.dp)
             )
         }
     }
 }
 
 @Composable
-private fun ColorChannelPill(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit
+private fun OutfitTemplateCard(
+    template: OutfitTemplate,
+    collection: CollectionGender,
+    catalog: ClothingCatalog?,
+    isSelected: Boolean,
+    lang: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(if (selected) LuxuryColors.VioletStart else Color.Transparent)
+    val itemIds = template.itemsFor(collection)
+    val byId = remember(catalog) { catalog?.items?.associateBy { it.id }.orEmpty() }
+    val isHot = template.styleFamily == GarmentStyleFamily.HOT
+    val isCasual = template.styleFamily == GarmentStyleFamily.CASUAL
+    val tagTint = when {
+        isHot -> FindlytsColors.HotTag
+        isCasual -> FindlytsColors.CasualTag
+        else -> FindlytsColors.TextSecondary
+    }
+    val piecePreview = itemIds.mapNotNull { id ->
+        byId[id]?.label?.get(lang) ?: byId[id]?.label?.get("en") ?: id
+    }.joinToString(" · ")
+    val swatchColors = itemIds.mapNotNull { id ->
+        val hex = template.colors[id]?.primary ?: byId[id]?.colors?.primary ?: return@mapNotNull null
+        parseHexColorOrDefault(hex)
+    }
+
+    val shape = RoundedCornerShape(14.dp)
+    Surface(
+        color = if (isSelected) FindlytsColors.CardHover else FindlytsColors.Card,
+        shape = shape,
+        border = BorderStroke(
+            width = if (isSelected) 1.4.dp else 1.dp,
+            color = if (isSelected) FindlytsColors.StrokeActive else FindlytsColors.Stroke
+        ),
+        modifier = modifier
+            .height(114.dp)
+            .clip(shape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 4.dp)
+            .testTag("outfit_card_${template.id}")
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Column(
+            verticalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.padding(11.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = template.styleFamily.label.uppercase(Locale.US),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 9.sp,
+                        letterSpacing = 0.4.sp
+                    ),
+                    color = tagTint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (isSelected) {
+                    Text(
+                        text = Strings.t(lang, "wearingBadge"),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = FindlytsColors.Accent
+                    )
+                } else {
+                    Text(
+                        text = "${itemIds.size}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = FindlytsColors.TextMuted
+                    )
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                swatchColors.take(4).forEach { c ->
+                    Box(
+                        modifier = Modifier
+                            .size(14.dp)
+                            .clip(CircleShape)
+                            .background(c)
+                            .border(0.75.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                    )
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = template.name,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = FindlytsColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = piecePreview,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                    color = FindlytsColors.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
     }
 }

@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.core.animation.Clips
 import com.example.core.character.CharacterModel
 import com.example.core.character.ClothingCatalog
 import com.example.core.character.GarmentStyleSpec
@@ -158,7 +159,7 @@ class GltfAssetsTest {
         assertTrue(reparsed.meshes.isNotEmpty())
         assertTrue(reparsed.skins.isNotEmpty())
 
-        // Verify morphs + all 12 animations GLB export
+        // Verify morphs + all animations (12 base + 6 fashion poses) GLB export
         val animOpts = SettingsCodec.normalizeExportOptions(
             ExportOptions(shape = "morphs", pose = "rest", animations = "all", fps = 30)
         )
@@ -166,7 +167,7 @@ class GltfAssetsTest {
         val (animJson, _) = GlbPack.parseGlb(animGlb)
         val animArray = animJson["animations"]?.jsonArray
         assertNotNull(animArray)
-        assertEquals(12, animArray?.size)
+        assertEquals(Clips.CLIPS.size, animArray?.size)
 
         // Verify default slider morph count is preserved cleanly on base_body.glb
         val baseParsed = GlbLoader.parse(assets.readAsset("base_body.glb"))

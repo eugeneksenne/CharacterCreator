@@ -23,6 +23,7 @@ interface ClothPartHandle {
     val currentIndex: IntArray
     val currentInfluences: FloatArray
     val defaultWeights: FloatArray
+    val isTightFit: Boolean get() = false
 }
 
 interface BodyLayerHandle {
@@ -128,6 +129,7 @@ class ClothRuntime(collidersJson: BodyCollidersJson?) {
         val userPinnedMask: BooleanArray,
         val userAnchorOffset: FloatArray,
         var physicsSpec: GarmentPhysicsSpec = GarmentPhysicsSpec(),
+        val isTightFit: Boolean = false,
         var lastA: FloatArray? = null,
         var lastC: FloatArray? = null,
         var lastL: FloatArray? = null,
@@ -193,7 +195,8 @@ class ClothRuntime(collidersJson: BodyCollidersJson?) {
                     clothingId = g.handle.clothingId,
                     slot = g.handle.clothingSlot,
                     baseConfig = g.handle.clothConfig,
-                    overrides = spec
+                    overrides = spec,
+                    isTightFit = g.handle.isTightFit
                 )
                 g.params = resolved
                 g.limit = ClothColliders.limitFlags(defs, resolved.limit)
@@ -641,7 +644,8 @@ class ClothRuntime(collidersJson: BodyCollidersJson?) {
             clothingId = handle.clothingId,
             slot = handle.clothingSlot,
             baseConfig = handle.clothConfig,
-            overrides = spec
+            overrides = spec,
+            isTightFit = handle.isTightFit
         )
         val reps = IntArray(sim.particles.size) { s -> model.rep[sim.particles[s]] }
         val simOf = IntArray(model.particleCount) { -1 }
@@ -704,7 +708,8 @@ class ClothRuntime(collidersJson: BodyCollidersJson?) {
             currentSimPins = sim.pin.copyOf(),
             userPinnedMask = BooleanArray(sim.count),
             userAnchorOffset = FloatArray(sim.count * 3),
-            physicsSpec = spec
+            physicsSpec = spec,
+            isTightFit = handle.isTightFit
         )
         updateBase(g, force = true)
         return g
@@ -899,7 +904,8 @@ class ClothRuntime(collidersJson: BodyCollidersJson?) {
             val existing = garments[h]
             val g = if (existing == null ||
                 existing.sourcePositions !== h.primitive.positions ||
-                existing.indexSize != h.currentIndex.size
+                existing.indexSize != h.currentIndex.size ||
+                existing.isTightFit != h.isTightFit
             ) {
                 buildGarment(h, skeleton).also { garments[h] = it }
             } else existing

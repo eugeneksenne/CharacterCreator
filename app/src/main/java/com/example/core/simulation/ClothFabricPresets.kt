@@ -188,7 +188,8 @@ object ClothFabricPresets {
         clothingId: String?,
         slot: String?,
         baseConfig: ClothConfig?,
-        overrides: GarmentPhysicsSpec?
+        overrides: GarmentPhysicsSpec?,
+        isTightFit: Boolean = false
     ): ClothParams {
         val mat = effectiveMaterial(clothingId, slot, overrides)
         val hasExplicitMaterial = overrides != null && overrides.fabricPreset != "auto"
@@ -247,28 +248,44 @@ object ClothFabricPresets {
             )
         }
 
-        if (overrides == null) return base
+        val tuned = if (overrides == null) base else {
+            val gScale = (base.gravityScale * overrides.gravityScale).coerceIn(0f, 3.0f)
+            val stretch = if (overrides.stretchStiffness >= 0f) overrides.stretchStiffness.coerceIn(0.15f, 1.0f) else base.stretch
+            val bend = if (overrides.bendStiffness >= 0f) overrides.bendStiffness.coerceIn(0.02f, 0.96f) else base.bend
+            val bendV = if (overrides.bendStiffness >= 0f) (overrides.bendStiffness * 1.15f).coerceIn(0.04f, 0.98f) else base.bendVertical
+            val damp = if (overrides.damping >= 0f) overrides.damping.coerceIn(0.02f, 0.50f) else base.damping
+            val fric = if (overrides.friction >= 0f) overrides.friction.coerceIn(0f, 0.95f) else base.friction
+            val wind = (base.wind * overrides.windMultiplier).coerceIn(0f, 2.5f)
+            val pressure = overrides.pressure.coerceIn(-0.6f, 1.8f)
+            val restScale = overrides.shrinkage.coerceIn(0.86f, 1.18f)
 
-        val gScale = (base.gravityScale * overrides.gravityScale).coerceIn(0f, 3.0f)
-        val stretch = if (overrides.stretchStiffness >= 0f) overrides.stretchStiffness.coerceIn(0.15f, 1.0f) else base.stretch
-        val bend = if (overrides.bendStiffness >= 0f) overrides.bendStiffness.coerceIn(0.02f, 0.96f) else base.bend
-        val bendV = if (overrides.bendStiffness >= 0f) (overrides.bendStiffness * 1.15f).coerceIn(0.04f, 0.98f) else base.bendVertical
-        val damp = if (overrides.damping >= 0f) overrides.damping.coerceIn(0.02f, 0.50f) else base.damping
-        val fric = if (overrides.friction >= 0f) overrides.friction.coerceIn(0f, 0.95f) else base.friction
-        val wind = (base.wind * overrides.windMultiplier).coerceIn(0f, 2.5f)
-        val pressure = overrides.pressure.coerceIn(-0.6f, 1.8f)
-        val restScale = overrides.shrinkage.coerceIn(0.86f, 1.18f)
+            base.copy(
+                stretch = stretch,
+                bend = bend,
+                bendVertical = bendV,
+                damping = damp,
+                gravityScale = gScale,
+                wind = wind,
+                friction = fric,
+                pressure = pressure,
+                restScale = restScale
+            )
+        }
 
-        return base.copy(
-            stretch = stretch,
-            bend = bend,
-            bendVertical = bendV,
-            damping = damp,
-            gravityScale = gScale,
-            wind = wind,
-            friction = fric,
-            pressure = pressure,
-            restScale = restScale
+        if (!isTightFit) return tuned
+        // Body-hugging garments carry fabric tension: keep minimal clearance, tight leash,
+        // low wind response, and strong damping so they never puff or sag off body contours.
+        return tuned.copy(
+            stretch = max(tuned.stretch, 0.96f),
+            damping = max(tuned.damping, 0.28f),
+            gravityScale = tuned.gravityScale * 0.18f,
+            wind = tuned.wind * 0.12f,
+            friction = max(tuned.friction, 0.45f),
+            thickness = minOf(tuned.thickness, 0.004f),
+            layerThickness = minOf(tuned.layerThickness, 0.0028f),
+            maxDistance = tuned.maxDistance?.let { minOf(it, 0.016f) } ?: 0.016f,
+            limitSlack = minOf(tuned.limitSlack, 0.0020f),
+            limitSlackPinned = tuned.limitSlackPinned?.let { minOf(it, 0.0016f) } ?: 0.0016f
         )
     }
 }
